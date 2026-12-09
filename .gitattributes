@@ -1,0 +1,4 @@
+# Fins de ligne : LF par défaut, CRLF pour les scripts Windows
+* text=auto eol=lf
+*.bat text eol=crlf
+*.command text eol=lf

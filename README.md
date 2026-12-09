@@ -1,0 +1,78 @@
+# 🍌 Nano Banana 3 Studio
+
+Application web complète pour exploiter toutes les capacités de l'API **Google DeepMind Nano Banana 3** (`gemini-nano-banana-3`) via l'**Interactions API** (`v1beta/interactions`).
+
+## Fonctionnalités
+
+- **Studio & Édition Multi-Tours** : chaînage stateful (`previous_interaction_id`), jusqu'à **14 images de référence**, injection rapide de codes couleurs `#HEX` et polices, ratios étendus (`1:1`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, `8:1`), dimensions personnalisées `WxH`, résolutions `512 / 1K / 2K / 4K / 8K`, `thinking_level`, `seed`, `system_instruction`.
+- **Google Search & Image Grounding** : `tools: [{ type: "google_search", search_types: ["web_search", "image_search"] }]` avec affichage des requêtes et sources.
+- **Fond Transparent Alpha (RGBA)** : `background: "transparent"` + prévisualisation sur damier clair/sombre/noir/blanc.
+- **Décomposition en Calques** : compositeur interactif (visibilité, mode Solo, opacité, ordre Z, vue grille éclatée, export composite PNG ou tous les calques).
+- **SVG Multicouches Éditables (`svg_layering`)** : modification en direct des nœuds `<text>`, visibilité des groupes `<g>`, éditeur de code SVG, export `.svg` et `.png`.
+- **Édition par Masque Binaire (`reference_type: "mask"`)** : canvas de peinture intégré générant automatiquement un masque binaire noir/blanc à la résolution exacte de l'image source.
+- **Upscaling Direct (`task: "upscale"`)** : suréchantillonnage 2K / 4K / 8K avec comparateur Avant/Après et lecture des dimensions en pixels.
+- **Perception Visuelle Dense 3D** : segmentation d'instances, cartes de profondeur métrique (*Depth Maps*) et normales de surface 3D avec superposition réglable.
+- **Sauvegarde automatique dans `outputs/`** : chaque génération (PNG, calques, SVG, image source et `metadata.json`) est enregistrée localement et rechargée automatiquement dans la galerie à chaque démarrage.
+- **Inspecteur API Développeur** : payload JSON exact, réponse brute, et snippets copiables en **cURL**, **TypeScript (`@google/genai`)** et **Python (`google-genai`)**.
+
+---
+
+## Démarrage rapide
+
+### Windows (1 clic)
+Double-cliquez sur **`start.bat`** :
+- Utilise `runtime\node.exe` s'il est présent (mode 100 % portable hors-ligne), sinon le `node` installé sur le PC, sinon télécharge automatiquement Node.js 22 LTS portable.
+- Installe et compile automatiquement au premier lancement si nécessaire.
+- Ouvre automatiquement votre navigateur sur `http://localhost:3001`.
+
+### macOS / Linux
+Prérequis : **Node.js 20+** (`brew install node` sur macOS).
+```bash
+chmod +x start.command
+./start.command
+```
+Ou en double-cliquant sur `start.command` dans le Finder (macOS).
+
+### Mode développement
+```bash
+npm install
+npm run dev
+```
+- Frontend Vite : `http://localhost:5173`
+- API Backend Express : `http://localhost:3001`
+
+---
+
+## Configuration de la clé API
+
+> **Prérequis** : Le modèle `gemini-nano-banana-3` nécessite une clé **Gemini API** (Google AI Studio) associée à un compte avec facturation activée (*paid tier*).
+
+Deux options au choix :
+1. **Dans l'interface** : collez votre `GEMINI_API_KEY` dans la barre supérieure (stockée uniquement dans le `localStorage` de votre navigateur).
+2. **Via fichier `.env`** : copiez `.env.example` en `.env` et renseignez `GEMINI_API_KEY=votre_cle`.
+
+---
+
+## Sécurité & Publication sur GitHub
+
+Le fichier `.gitignore` exclut automatiquement :
+- `.env` (clé API)
+- `outputs/` (vos images générées et historique local)
+- `runtime/` (binaire `node.exe` portable Windows)
+- `node_modules/`, `dist/`, `dist-server/`
+
+Vous pouvez donc initialiser et publier votre dépôt sereinement :
+```bash
+git init
+git add .
+git commit -m "Initial commit: Nano Banana 3 Studio"
+```
+
+## Documentation complète
+
+- **Conception, fonctionnalités & guides (Humains + Agents IA)** : [`docs/CONCEPTION_ET_GUIDE.md`](./docs/CONCEPTION_ET_GUIDE.md)
+- **Guide opérationnel rapide pour Agents IA** : [`AGENTS.md`](./AGENTS.md)
+
+## Licence
+
+MIT — voir [LICENSE](./LICENSE).

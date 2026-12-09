@@ -1,0 +1,24 @@
+# Dependencies
+node_modules/
+
+# Build outputs
+dist/
+dist-server/
+
+# Local portable Node.js runtime (Windows offline bundle)
+runtime/
+
+# Generated user images & local history
+outputs/
+
+# Secrets & environment
+.env
+.env.local
+.env.*.local
+
+# OS & editor files
+.DS_Store
+Thumbs.db
+*.log
+.vscode/
+.idea/
