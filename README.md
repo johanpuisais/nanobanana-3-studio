@@ -2,6 +2,18 @@
 
 Application web complète pour exploiter toutes les capacités de l'API **Google DeepMind Nano Banana 3** (`gemini-nano-banana-3`) via l'**Interactions API** (`v1beta/interactions`).
 
+![Nano Banana 3 Studio — SVG multicouche éditable](./docs/screenshots/svg-live-calques.png)
+
+## Captures d'écran
+
+| Studio — génération & galerie | SVG Live — code et textes éditables |
+| :---: | :---: |
+| ![Studio](./docs/screenshots/studio-generation.png) | ![Code SVG](./docs/screenshots/svg-code-editable.png) |
+
+**Inspecteur API — payload JSON, réponse brute, cURL, TypeScript et Python**
+
+![Inspecteur API](./docs/screenshots/inspecteur-api.png)
+
 ## Fonctionnalités
 
 - **Studio & Édition Multi-Tours** : chaînage stateful (`previous_interaction_id`), jusqu'à **14 images de référence**, injection rapide de codes couleurs `#HEX` et polices, ratios étendus (`1:1`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, `8:1`), dimensions personnalisées `WxH`, résolutions `512 / 1K / 2K / 4K / 8K`, `thinking_level`, `seed`, `system_instruction`.
