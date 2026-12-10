@@ -14,6 +14,7 @@ export interface HistoryTurn {
   interactionId: string;
   previousInteractionId?: string;
   durationMs: number;
+  executedInBackground?: boolean;
   media: GeneratedMediaItem[];
   texts: string[];
   thoughts: string[];
@@ -37,6 +38,7 @@ export function responseToHistoryTurn(resp: StudioResponsePayload): HistoryTurn 
     interactionId: resp.interactionId,
     previousInteractionId: resp.previousInteractionId,
     durationMs: resp.durationMs,
+    executedInBackground: resp.executedInBackground,
     media: resp.media,
     texts: resp.texts,
     thoughts: resp.thoughts,
@@ -112,6 +114,110 @@ export function getImageDimensions(dataUrl: string): Promise<{ width: number; he
     img.onerror = () => reject(new Error('Impossible de lire les dimensions'));
     img.src = dataUrl;
   });
+}
+
+const MAX_REFERENCE_LONG_EDGE = 4096; // Keep at least full 4K resolution for maximum detail
+const MAX_UNTOUCHED_BYTES = 10 * 1024 * 1024; // 10 MB threshold before optimizing opaque PNGs
+const REFERENCE_JPEG_QUALITY = 0.92;
+
+function loadImageElement(src: string): Promise<HTMLImageElement> {
+  return new Promise((resolve, reject) => {
+    const img = new Image();
+    img.onload = () => resolve(img);
+    img.onerror = () => reject(new Error("Impossible de décoder l'image"));
+    img.src = src;
+  });
+}
+
+function canvasHasTransparency(ctx: CanvasRenderingContext2D, w: number, h: number): boolean {
+  try {
+    const { data } = ctx.getImageData(0, 0, w, h);
+    for (let i = 3; i < data.length; i += 4) {
+      if (data[i] < 255) return true;
+    }
+    return false;
+  } catch {
+    return true; // Safe fallback: preserve PNG if pixel read fails
+  }
+}
+
+/**
+ * Optimizes huge reference images (e.g. 76 MB 8K PNGs) while preserving at least 4K (4096px)
+ * resolution and keeping PNG alpha transparency whenever present.
+ * Images already <= 4096px and <= 10 MB are returned completely untouched.
+ */
+export async function optimizeReferenceImage(
+  input: InputImagePayload,
+  opts?: { preserveExact?: boolean },
+): Promise<InputImagePayload> {
+  if (!input.data || input.mimeType === 'image/svg+xml') {
+    return input;
+  }
+
+  const dataUrl = `data:${input.mimeType || 'image/png'};base64,${input.data}`;
+  let img: HTMLImageElement;
+  try {
+    img = await loadImageElement(dataUrl);
+  } catch {
+    return input;
+  }
+
+  const origW = img.naturalWidth;
+  const origH = img.naturalHeight;
+  const approxBytes = Math.round((input.data.length * 3) / 4);
+
+  if (
+    opts?.preserveExact ||
+    (Math.max(origW, origH) <= MAX_REFERENCE_LONG_EDGE && approxBytes <= MAX_UNTOUCHED_BYTES)
+  ) {
+    return {
+      ...input,
+      width: origW,
+      height: origH,
+      wasOptimized: false,
+    };
+  }
+
+  const longEdge = Math.max(origW, origH);
+  const scale = longEdge > MAX_REFERENCE_LONG_EDGE ? MAX_REFERENCE_LONG_EDGE / longEdge : 1;
+  const targetW = Math.max(1, Math.round(origW * scale));
+  const targetH = Math.max(1, Math.round(origH * scale));
+
+  const canvas = document.createElement('canvas');
+  canvas.width = targetW;
+  canvas.height = targetH;
+  const ctx = canvas.getContext('2d');
+  if (!ctx) {
+    return { ...input, width: origW, height: origH, wasOptimized: false };
+  }
+
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(img, 0, 0, targetW, targetH);
+
+  const mayHaveAlpha = input.mimeType !== 'image/jpeg' && input.mimeType !== 'image/jpg';
+  const hasAlpha = mayHaveAlpha ? canvasHasTransparency(ctx, targetW, targetH) : false;
+
+  const outMime = hasAlpha ? 'image/png' : 'image/jpeg';
+  const outDataUrl = hasAlpha
+    ? canvas.toDataURL('image/png')
+    : canvas.toDataURL('image/jpeg', REFERENCE_JPEG_QUALITY);
+  const commaIdx = outDataUrl.indexOf(',');
+  const outBase64 = commaIdx >= 0 ? outDataUrl.slice(commaIdx + 1) : outDataUrl;
+
+  // If no downscale happened and re-encoding didn't actually save space, keep exact original
+  if (scale === 1 && outBase64.length >= input.data.length) {
+    return { ...input, width: origW, height: origH, wasOptimized: false };
+  }
+
+  return {
+    ...input,
+    data: outBase64,
+    mimeType: outMime,
+    width: targetW,
+    height: targetH,
+    wasOptimized: true,
+  };
 }
 
 export function downloadDataUrl(dataUrl: string, filename: string) {

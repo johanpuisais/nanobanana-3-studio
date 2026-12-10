@@ -60,6 +60,7 @@ import {
   formatMediaSize,
   mediaItemToBase64,
   mediaToDataUrl,
+  optimizeReferenceImage,
   responseToHistoryTurn,
   type HistoryTurn,
 } from './utils/studio';
@@ -88,6 +89,122 @@ const CANVAS_BG_CLASSES: Record<CanvasBgKey, string> = {
   white: 'bg-white',
 };
 
+interface ModeSettings {
+  prompt: string;
+  imageSize: ImageSize;
+  aspectRatio: AspectRatio;
+  customDimensions: string;
+  mimeType: OutputMimeType;
+  background: BackgroundMode;
+  thinkingLevel: ThinkingLevel;
+  includeTextOutput: boolean;
+}
+
+const MODE_SETTINGS_STORAGE_KEY = 'nb3_mode_settings_v1';
+
+function createDefaultModeSettings(): Record<StudioMode, ModeSettings> {
+  return {
+    studio: {
+      prompt: MODE_PRESETS.studio[0].prompt,
+      imageSize: '2K',
+      aspectRatio: 'auto',
+      customDimensions: '',
+      mimeType: 'image/png',
+      background: 'auto',
+      thinkingLevel: 'medium',
+      includeTextOutput: true,
+    },
+    transparent: {
+      prompt: MODE_PRESETS.transparent[0].prompt,
+      imageSize: '2K',
+      aspectRatio: 'auto',
+      customDimensions: '',
+      mimeType: 'image/png',
+      background: 'transparent',
+      thinkingLevel: 'medium',
+      includeTextOutput: true,
+    },
+    layers: {
+      prompt: MODE_PRESETS.layers[0].prompt,
+      imageSize: '2K',
+      aspectRatio: 'auto',
+      customDimensions: '',
+      mimeType: 'image/png',
+      background: 'auto',
+      thinkingLevel: 'high',
+      includeTextOutput: true,
+    },
+    svg: {
+      prompt: MODE_PRESETS.svg[0].prompt,
+      imageSize: '2K',
+      aspectRatio: 'auto',
+      customDimensions: '',
+      mimeType: 'image/png',
+      background: 'auto',
+      thinkingLevel: 'medium',
+      includeTextOutput: true,
+    },
+    mask: {
+      prompt: MODE_PRESETS.mask[0].prompt,
+      imageSize: '2K',
+      aspectRatio: 'auto',
+      customDimensions: '',
+      mimeType: 'image/png',
+      background: 'auto',
+      thinkingLevel: 'medium',
+      includeTextOutput: true,
+    },
+    upscale: {
+      prompt: '',
+      imageSize: '8K',
+      aspectRatio: 'auto',
+      customDimensions: '',
+      mimeType: 'image/png',
+      background: 'auto',
+      thinkingLevel: 'medium',
+      includeTextOutput: false,
+    },
+    perception: {
+      prompt: MODE_PRESETS.perception[0].prompt,
+      imageSize: '2K',
+      aspectRatio: 'auto',
+      customDimensions: '',
+      mimeType: 'image/png',
+      background: 'opaque',
+      thinkingLevel: 'high',
+      includeTextOutput: true,
+    },
+  };
+}
+
+function loadInitialModeSettings(): Record<StudioMode, ModeSettings> {
+  const defaults = createDefaultModeSettings();
+  try {
+    const raw = localStorage.getItem(MODE_SETTINGS_STORAGE_KEY);
+    if (!raw) return defaults;
+    const saved = JSON.parse(raw) as Partial<Record<StudioMode, Partial<ModeSettings>>>;
+    const merged = { ...defaults };
+    for (const key of Object.keys(defaults) as StudioMode[]) {
+      const s = saved[key];
+      if (!s || typeof s !== 'object') continue;
+      merged[key] = {
+        ...defaults[key],
+        imageSize: s.imageSize || defaults[key].imageSize,
+        aspectRatio: s.aspectRatio || defaults[key].aspectRatio,
+        customDimensions: typeof s.customDimensions === 'string' ? s.customDimensions : defaults[key].customDimensions,
+        mimeType: key === 'transparent' || key === 'perception' ? 'image/png' : s.mimeType || defaults[key].mimeType,
+        background: key === 'transparent' ? 'transparent' : s.background || defaults[key].background,
+        thinkingLevel: s.thinkingLevel || defaults[key].thinkingLevel,
+        includeTextOutput:
+          typeof s.includeTextOutput === 'boolean' ? s.includeTextOutput : defaults[key].includeTextOutput,
+      };
+    }
+    return merged;
+  } catch {
+    return defaults;
+  }
+}
+
 export default function App() {
   // API key & server health
   const [apiKey, setApiKey] = useState(() => localStorage.getItem('nb3_api_key') || '');
@@ -96,11 +213,47 @@ export default function App() {
   const [serverOnline, setServerOnline] = useState<boolean | null>(null);
   const [modelId, setModelId] = useState('gemini-nano-banana-3');
 
-  // Active workspace mode
+  // Active workspace mode & per-mode remembered settings
   const [mode, setMode] = useState<StudioMode>('studio');
+  const [modeSettingsMap, setModeSettingsMap] = useState<Record<StudioMode, ModeSettings>>(loadInitialModeSettings);
 
-  // Prompt & creative controls
-  const [prompt, setPrompt] = useState(MODE_PRESETS.studio[0].prompt);
+  const activeSettings = modeSettingsMap[mode];
+  const {
+    prompt,
+    imageSize,
+    aspectRatio,
+    customDimensions,
+    mimeType,
+    background,
+    thinkingLevel,
+    includeTextOutput,
+  } = activeSettings;
+
+  const updateActiveMode = (patch: Partial<ModeSettings>) => {
+    setModeSettingsMap((prev) => ({
+      ...prev,
+      [mode]: { ...prev[mode], ...patch },
+    }));
+  };
+
+  const setPrompt = (next: string | ((prev: string) => string)) => {
+    setModeSettingsMap((prev) => ({
+      ...prev,
+      [mode]: {
+        ...prev[mode],
+        prompt: typeof next === 'function' ? next(prev[mode].prompt) : next,
+      },
+    }));
+  };
+  const setImageSize = (val: ImageSize) => updateActiveMode({ imageSize: val });
+  const setAspectRatio = (val: AspectRatio) => updateActiveMode({ aspectRatio: val });
+  const setCustomDimensions = (val: string) => updateActiveMode({ customDimensions: val });
+  const setMimeType = (val: OutputMimeType) => updateActiveMode({ mimeType: val });
+  const setBackground = (val: BackgroundMode) => updateActiveMode({ background: val });
+  const setThinkingLevel = (val: ThinkingLevel) => updateActiveMode({ thinkingLevel: val });
+  const setIncludeTextOutput = (val: boolean) => updateActiveMode({ includeTextOutput: val });
+
+  // Global creative controls
   const [systemInstruction, setSystemInstruction] = useState('');
   const [showAdvancedConfig, setShowAdvancedConfig] = useState(false);
 
@@ -109,18 +262,14 @@ export default function App() {
   const [maskBase64, setMaskBase64] = useState<string | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Nano Banana 3 API parameters
-  const [aspectRatio, setAspectRatio] = useState<AspectRatio>('auto');
-  const [customDimensions, setCustomDimensions] = useState('');
-  const [imageSize, setImageSize] = useState<ImageSize>('2K');
-  const [mimeType, setMimeType] = useState<OutputMimeType>('image/png');
-  const [background, setBackground] = useState<BackgroundMode>('auto');
-  const [thinkingLevel, setThinkingLevel] = useState<ThinkingLevel>('medium');
-  const [includeTextOutput, setIncludeTextOutput] = useState(true);
+  // Global Nano Banana 3 API options
   const [includeThoughtSummary, setIncludeThoughtSummary] = useState(true);
+  const [backgroundExecution, setBackgroundExecution] = useState(
+    () => localStorage.getItem('nb3_background_exec') !== 'false',
+  );
   const [seedInput, setSeedInput] = useState('');
-  const [personGeneration, setPersonGeneration] = useState<PersonGeneration>('');
-  const [prominentPeople, setProminentPeople] = useState<ProminentPeople>('');
+  const [personGeneration] = useState<PersonGeneration>('');
+  const [prominentPeople] = useState<ProminentPeople>('');
   const [webSearch, setWebSearch] = useState(false);
   const [imageSearch, setImageSearch] = useState(false);
 
@@ -140,6 +289,23 @@ export default function App() {
   useEffect(() => {
     localStorage.setItem('nb3_api_key', apiKey);
   }, [apiKey]);
+
+  useEffect(() => {
+    localStorage.setItem('nb3_background_exec', String(backgroundExecution));
+  }, [backgroundExecution]);
+
+  useEffect(() => {
+    try {
+      const toPersist: Partial<Record<StudioMode, Omit<ModeSettings, 'prompt'>>> = {};
+      for (const key of Object.keys(modeSettingsMap) as StudioMode[]) {
+        const { prompt: _ignored, ...rest } = modeSettingsMap[key];
+        toPersist[key] = rest;
+      }
+      localStorage.setItem(MODE_SETTINGS_STORAGE_KEY, JSON.stringify(toPersist));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [modeSettingsMap]);
 
   useEffect(() => {
     fetch('/api/health')
@@ -166,45 +332,12 @@ export default function App() {
       });
   }, []);
 
-  // Automatically tune smart defaults when switching workspace modes
+  // Switch mode cleanly while preserving each mode's own memorized settings
   const switchMode = (nextMode: StudioMode) => {
     setMode(nextMode);
     setErrorMsg(null);
-    if (nextMode === 'transparent') {
-      setBackground('transparent');
-      setMimeType('image/png');
-      setPrompt(MODE_PRESETS.transparent[0].prompt);
-    } else if (nextMode === 'layers') {
-      setBackground('auto');
-      setMimeType('image/png');
-      setThinkingLevel('high');
-      setIncludeTextOutput(true);
-      setPrompt(MODE_PRESETS.layers[0].prompt);
-    } else if (nextMode === 'svg') {
-      setBackground('auto');
-      setMimeType('image/png');
-      setThinkingLevel('medium');
-      setIncludeTextOutput(true);
-      setChainedInteractionId(null); // svg_layering is single-turn
-      setPrompt(MODE_PRESETS.svg[0].prompt);
-    } else if (nextMode === 'mask') {
-      setBackground('auto');
-      setMimeType('image/png');
-      setPrompt(MODE_PRESETS.mask[0].prompt);
-    } else if (nextMode === 'upscale') {
-      setBackground('auto');
-      setMimeType('image/png');
-      setImageSize('8K');
-      setChainedInteractionId(null);
-      setPrompt('');
-    } else if (nextMode === 'perception') {
-      setBackground('opaque');
-      setMimeType('image/png');
-      setThinkingLevel('high');
-      setPrompt(MODE_PRESETS.perception[0].prompt);
-    } else {
-      setBackground('auto');
-      if (!prompt.trim()) setPrompt(MODE_PRESETS.studio[0].prompt);
+    if (nextMode === 'svg' || nextMode === 'upscale') {
+      setChainedInteractionId(null); // svg_layering & upscale are single-turn
     }
   };
 
@@ -271,6 +404,7 @@ export default function App() {
       webSearch,
       imageSearch,
       store: true,
+      backgroundExecution,
     };
   };
 
@@ -319,6 +453,10 @@ export default function App() {
     };
     if (req.previousInteractionId) out.previous_interaction_id = req.previousInteractionId;
     if (req.systemInstruction) out.system_instruction = req.systemInstruction;
+    if (req.backgroundExecution) {
+      out.background = true;
+      out.store = true;
+    }
     const st: string[] = [];
     if (req.task !== 'svg_layering' && req.task !== 'upscale') {
       if (req.webSearch) st.push('web_search');
@@ -348,14 +486,17 @@ export default function App() {
     prominentPeople,
     webSearch,
     imageSearch,
+    backgroundExecution,
   ]);
 
   const handleFileUpload = async (files: FileList | null) => {
     if (!files || files.length === 0) return;
+    const preserveExact = mode === 'mask' || mode === 'upscale';
     const loaded: InputImagePayload[] = [];
     for (const file of Array.from(files)) {
       if (!file.type.startsWith('image/')) continue;
-      loaded.push(await fileToInputImage(file));
+      const raw = await fileToInputImage(file);
+      loaded.push(await optimizeReferenceImage(raw, { preserveExact }));
     }
     if (mode === 'mask' || mode === 'upscale' || mode === 'perception') {
       setReferenceImages(loaded.slice(0, 1));
@@ -372,12 +513,14 @@ export default function App() {
 
   const sendMediaToMode = async (item: GeneratedMediaItem, targetMode: StudioMode) => {
     const base64 = await mediaItemToBase64(item);
-    const payload: InputImagePayload = {
+    const rawPayload: InputImagePayload = {
       id: `from-output-${Date.now()}`,
       name: item.filename || `${item.label || 'output'}.png`,
       data: base64,
       mimeType: item.isSvg ? 'image/svg+xml' : item.mimeType || 'image/png',
     };
+    const preserveExact = targetMode === 'mask' || targetMode === 'upscale';
+    const payload = await optimizeReferenceImage(rawPayload, { preserveExact });
     if (targetMode === 'studio' || targetMode === 'transparent') {
       setReferenceImages((prev) => [...prev.slice(0, 13), payload]);
     } else {
@@ -524,6 +667,7 @@ export default function App() {
               Appel <code className="text-amber-300">v1beta/interactions</code> ·{' '}
               <span className="font-mono">{modelId}</span> · Thinking{' '}
               <span className="font-mono">{thinkingLevel}</span> · {imageSize}
+              {backgroundExecution ? ' · Asynchrone' : ''}
             </p>
           </div>
         </div>
@@ -619,6 +763,14 @@ export default function App() {
             <span className="font-mono text-[11px] text-zinc-400">
               {(selectedTurn.durationMs / 1000).toFixed(2)}s
             </span>
+            {selectedTurn.executedInBackground && (
+              <span
+                className="rounded bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
+                title="Exécuté via background: true + polling"
+              >
+                ASYNC
+              </span>
+            )}
             {selectedTurn.interactionId && (
               <span className="hidden font-mono text-[11px] text-zinc-500 sm:inline">
                 ID: {selectedTurn.interactionId.slice(0, 20)}…
@@ -696,7 +848,16 @@ export default function App() {
           ) : svgMedia ? (
             <SvgLiveEditor svgItem={svgMedia} pngPreview={pngMedia} bgClass={bgClass} />
           ) : selectedTurn.mode === 'layers' || selectedTurn.media.length > 1 ? (
-            <LayerCompositor items={selectedTurn.media} bgClass={bgClass} />
+            <LayerCompositor
+              items={selectedTurn.media}
+              bgClass={bgClass}
+              sourceTurnId={selectedTurn.id}
+              sourcePrompt={selectedTurn.prompt}
+              onCompositeSaved={(savedResp) => {
+                const newTurn = responseToHistoryTurn(savedResp);
+                setHistory((prev) => [newTurn, ...prev]);
+              }}
+            />
           ) : (selectedTurn.mode === 'upscale' ||
               selectedTurn.mode === 'mask' ||
               selectedTurn.mode === 'perception') &&
@@ -1208,6 +1369,7 @@ export default function App() {
                 {referenceImages.map((img, idx) => (
                   <div
                     key={img.id}
+                    title={`${img.name}${img.width && img.height ? ` (${img.width}×${img.height})` : ''} · ${formatBytesFromBase64(img.data)}${img.wasOptimized ? ' · Optimisée 4K max' : ''}`}
                     className="group relative aspect-square overflow-hidden rounded-lg border border-white/10 bg-[#0B0C10]"
                   >
                     <img
@@ -1216,8 +1378,16 @@ export default function App() {
                       className="h-full w-full object-cover"
                     />
                     <span className="absolute bottom-1 left-1 rounded bg-black/75 px-1 font-mono text-[9px] text-zinc-200">
-                      #{idx + 1}
+                      #{idx + 1} · {formatBytesFromBase64(img.data)}
                     </span>
+                    {img.wasOptimized && (
+                      <span
+                        className="absolute left-1 top-1 rounded bg-emerald-500/85 px-1 font-mono text-[8px] font-semibold text-black"
+                        title="Image 8K/lourde optimisée en 4K max pour éviter les timeouts"
+                      >
+                        4K
+                      </span>
+                    )}
                     <button
                       type="button"
                       onClick={() => {
@@ -1468,6 +1638,18 @@ export default function App() {
                         className="accent-amber-400"
                       />
                       Résumés Thinking
+                    </label>
+                    <label
+                      className="flex cursor-pointer items-center gap-1.5"
+                      title="Utilise background: true + polling interactions.get() pour éviter les timeouts 504 (bascule auto en synchrone si non supporté)"
+                    >
+                      <input
+                        type="checkbox"
+                        checked={backgroundExecution}
+                        onChange={(e) => setBackgroundExecution(e.target.checked)}
+                        className="accent-emerald-400"
+                      />
+                      Mode asynchrone (anti-504)
                     </label>
                   </div>
                 </div>

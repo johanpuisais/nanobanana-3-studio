@@ -110,6 +110,11 @@ export const ApiInspectorModal: React.FC<ApiInspectorModalProps> = ({
             <span>
               Médias: <strong className="text-zinc-200">{turn.media.length}</strong>
             </span>
+            {turn.executedInBackground && (
+              <span className="rounded bg-emerald-400/15 px-1.5 py-0.5 text-[10px] text-emerald-300">
+                background: true
+              </span>
+            )}
             <span className="ml-auto flex items-center gap-1 text-emerald-400">
               <Code2 className="h-3 w-3" /> SynthID + C2PA intégrés
             </span>

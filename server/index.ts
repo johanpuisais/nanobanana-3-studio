@@ -42,8 +42,53 @@ const PORT = Number(process.env.PORT || 3001);
 const DEFAULT_MODEL = 'gemini-nano-banana-3';
 
 app.use(cors());
-app.use(express.json({ limit: '100mb' }));
+app.use(express.json({ limit: '150mb' }));
 app.use('/outputs', express.static(OUTPUTS_DIR));
+
+const BG_POLL_INTERVAL_MS = 2_500;
+const BG_MAX_WAIT_MS = 600_000;
+const BG_MAX_POLL_RETRIES = 5;
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function extractErrorInfo(err: unknown): { message: string; status?: number; details?: unknown } {
+  const message =
+    err instanceof Error ? err.message : typeof err === 'string' ? err : 'Erreur inconnue de l’API Gemini';
+
+  let status: number | undefined;
+  let details: unknown;
+  if (err && typeof err === 'object') {
+    const anyErr = err as Record<string, unknown>;
+    if (typeof anyErr.status === 'number') status = anyErr.status;
+    else if (typeof anyErr.statusCode === 'number') status = anyErr.statusCode;
+    details = anyErr.error || anyErr.body || anyErr.status || anyErr.cause;
+  }
+  return { message, status, details };
+}
+
+function isBackgroundUnsupportedError(err: unknown): boolean {
+  const { message, status, details } = extractErrorInfo(err);
+  const blob = `${message} ${typeof details === 'string' ? details : JSON.stringify(details || '')}`.toLowerCase();
+  if (blob.includes('background') && (status === 400 || blob.includes('invalid') || blob.includes('unsupported') || blob.includes('not supported') || blob.includes('cannot'))) {
+    return true;
+  }
+  return status === 400 && (blob.includes('invalid_request') || blob.includes('invalid_argument'));
+}
+
+function isDeadlineError(err: unknown): boolean {
+  const { message, status, details } = extractErrorInfo(err);
+  if (status === 504) return true;
+  const blob = `${message} ${typeof details === 'string' ? details : JSON.stringify(details || '')}`.toLowerCase();
+  return (
+    blob.includes('504') ||
+    blob.includes('deadline_exceeded') ||
+    blob.includes('deadline expired') ||
+    blob.includes('etimedout') ||
+    blob.includes('timed out')
+  );
+}
 
 function redactBase64(obj: unknown): unknown {
   if (obj === null || obj === undefined) return obj;
@@ -251,6 +296,7 @@ interface PersistedTurnMetadata {
   model: string;
   created?: string;
   durationMs: number;
+  executedInBackground?: boolean;
   sourceFilename?: string;
   media: Array<{
     id: string;
@@ -341,6 +387,7 @@ async function saveTurnToDisk(
     model: turn.model,
     created: turn.created,
     durationMs: turn.durationMs,
+    executedInBackground: turn.executedInBackground,
     sourceFilename,
     media: savedMediaMeta,
     texts: turn.texts,
@@ -419,6 +466,7 @@ async function loadHistoryFromDisk(): Promise<StudioResponsePayload[]> {
         model: meta.model || DEFAULT_MODEL,
         created: meta.created,
         durationMs: meta.durationMs || 0,
+        executedInBackground: meta.executedInBackground,
         sourceImageUrl,
         media,
         texts: meta.texts || [],
@@ -507,6 +555,65 @@ app.post('/api/open-outputs', (_req, res) => {
   });
 });
 
+app.post('/api/save-composite', async (req, res) => {
+  try {
+    const body = req.body as {
+      data?: string;
+      mimeType?: string;
+      prompt?: string;
+      label?: string;
+      sourceTurnId?: string;
+    };
+
+    const rawBase64 = (body.data || '').replace(/^data:[^;]+;base64,/, '').trim();
+    if (!rawBase64) {
+      res.status(400).json({ error: 'Aucune donnée image fournie pour la sauvegarde.' });
+      return;
+    }
+
+    const mimeType = body.mimeType || 'image/png';
+    const now = Date.now();
+    const rawTurn: StudioResponsePayload = {
+      turnId: `composite-${now}`,
+      timestamp: now,
+      mode: 'studio',
+      prompt: body.prompt?.trim() || 'Composition éditée depuis les calques',
+      interactionId: '',
+      status: 'completed',
+      model: 'layer-compositor',
+      created: new Date(now).toISOString(),
+      durationMs: 0,
+      media: [
+        {
+          id: `media-${now}-0`,
+          data: rawBase64,
+          mimeType,
+          isSvg: false,
+          label: body.label?.trim() || 'Composite Édité',
+        },
+      ],
+      texts: [],
+      thoughts: [],
+      grounding: { queries: [], results: [] },
+      requestPayload: {
+        source: 'layer_compositor_edit',
+        sourceTurnId: body.sourceTurnId,
+      },
+      rawResponsePreview: {
+        source: 'local_layer_compositor',
+        savedAt: new Date(now).toISOString(),
+      },
+    };
+
+    const savedTurn = await saveTurnToDisk(rawTurn);
+    res.json(savedTurn);
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Erreur lors de la sauvegarde du composite',
+    });
+  }
+});
+
 app.post('/api/interact', async (req, res) => {
   const startedAt = Date.now();
   const payload = req.body as StudioRequestPayload;
@@ -530,7 +637,18 @@ app.post('/api/interact', async (req, res) => {
   }
 
   const params = buildInteractionParams(payload);
-  const redactedRequest = redactBase64(params) as Record<string, unknown>;
+  const wantBackground = payload.backgroundExecution !== false && payload.store !== false;
+  let actualParams: Record<string, unknown> = wantBackground
+    ? { ...params, background: true, store: true }
+    : params;
+  let redactedRequest = redactBase64(actualParams) as Record<string, unknown>;
+
+  let clientAborted = false;
+  res.on('close', () => {
+    if (!res.writableEnded) {
+      clientAborted = true;
+    }
+  });
 
   try {
     const ai = new GoogleGenAI({
@@ -541,8 +659,86 @@ app.post('/api/interact', async (req, res) => {
       },
     });
 
+    let executedInBackground = false;
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const interaction: any = await ai.interactions.create(params as any);
+    let interaction: any;
+
+    if (wantBackground) {
+      try {
+        // eslint-disable-next-line @typescript-eslint/no-explicit-any
+        interaction = await ai.interactions.create(actualParams as any);
+        executedInBackground = true;
+      } catch (bgErr: unknown) {
+        if (isBackgroundUnsupportedError(bgErr)) {
+          console.warn(
+            `[Nano Banana 3] Mode background: true non accepté pour cette requête (${payload.mode}), bascule automatique en mode synchrone.`,
+          );
+          actualParams = params;
+          redactedRequest = redactBase64(actualParams) as Record<string, unknown>;
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          interaction = await ai.interactions.create(actualParams as any);
+          executedInBackground = false;
+        } else {
+          throw bgErr;
+        }
+      }
+    } else {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      interaction = await ai.interactions.create(actualParams as any);
+    }
+
+    // If running asynchronously on Gemini servers, poll interactions.get(id) until terminal status
+    if (
+      executedInBackground &&
+      interaction?.id &&
+      (interaction.status === 'in_progress' || interaction.status === 'queued')
+    ) {
+      let consecutivePollErrors = 0;
+      while (interaction.status === 'in_progress' || interaction.status === 'queued') {
+        if (clientAborted) {
+          console.log(`[Nano Banana 3] Client déconnecté pendant le polling de ${interaction.id}.`);
+          return;
+        }
+        if (Date.now() - startedAt > BG_MAX_WAIT_MS) {
+          throw new Error(
+            `Délai maximum d'attente dépassé (${Math.round(BG_MAX_WAIT_MS / 60_000)} min) pour l'interaction asynchrone ${interaction.id}.`,
+          );
+        }
+        await delay(BG_POLL_INTERVAL_MS);
+        if (clientAborted) return;
+
+        try {
+          // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          interaction = await (ai.interactions as any).get(interaction.id);
+          consecutivePollErrors = 0;
+        } catch (pollErr: unknown) {
+          consecutivePollErrors += 1;
+          if (consecutivePollErrors >= BG_MAX_POLL_RETRIES) {
+            throw pollErr;
+          }
+          console.warn(
+            `[Nano Banana 3] Erreur transitoire lors du polling (${consecutivePollErrors}/${BG_MAX_POLL_RETRIES}), nouvelle tentative…`,
+          );
+          await delay(3_000);
+        }
+      }
+    }
+
+    if (interaction?.status === 'failed' || interaction?.status === 'cancelled') {
+      const apiErrors = Array.isArray(interaction.errors)
+        ? interaction.errors
+            .map((e: Record<string, unknown>) =>
+              typeof e?.message === 'string' ? e.message : JSON.stringify(e),
+            )
+            .join(' | ')
+        : '';
+      const errObj = new Error(
+        apiErrors || `L'interaction s'est terminée avec le statut "${interaction.status}".`,
+      ) as Error & { body?: unknown };
+      if (interaction.errors) errObj.body = interaction.errors;
+      throw errObj;
+    }
+
     const durationMs = Date.now() - startedAt;
 
     const media: GeneratedMediaItem[] = [];
@@ -656,6 +852,7 @@ app.post('/api/interact', async (req, res) => {
       model: interaction?.model || (params.model as string),
       created: interaction?.created,
       durationMs,
+      executedInBackground,
       media,
       texts,
       thoughts,
@@ -672,17 +869,21 @@ app.post('/api/interact', async (req, res) => {
     const savedTurn = await saveTurnToDisk(rawTurn, sourceImg);
     res.json(savedTurn);
   } catch (err: unknown) {
+    if (clientAborted || res.writableEnded) return;
     const durationMs = Date.now() - startedAt;
-    const message =
-      err instanceof Error ? err.message : typeof err === 'string' ? err : 'Erreur inconnue de l’API Gemini';
+    const { message: rawMessage, details } = extractErrorInfo(err);
+    const deadlineHit = isDeadlineError(err);
 
-    let details: unknown = undefined;
-    if (err && typeof err === 'object') {
-      const anyErr = err as Record<string, unknown>;
-      details = anyErr.error || anyErr.body || anyErr.status || anyErr.cause;
-    }
+    const message = deadlineHit
+      ? `Timeout serveur Gemini (504 deadline_exceeded) après ${(durationMs / 1000).toFixed(1)}s : ${rawMessage}\n\n` +
+        `Conseils pour éviter ce blocage :\n` +
+        `• Essayez une résolution 2K ou 4K au lieu de 8K (puis utilisez l’onglet Upscale en étape finale).\n` +
+        `• Passez le niveau de réflexion (thinking_level) sur "medium" au lieu de "high".\n` +
+        `• Choisissez le format image/jpeg si vous n’avez pas besoin de transparence.\n` +
+        `• Vérifiez que l’option "Exécution asynchrone (background)" est bien activée dans Options avancées.`
+      : rawMessage;
 
-    res.status(502).json({
+    res.status(deadlineHit ? 504 : 502).json({
       error: message,
       details,
       durationMs,
@@ -703,8 +904,13 @@ app.get('*', (req, res, next) => {
   });
 });
 
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
   console.log(`\n🍌 Nano Banana 3 Studio running on http://localhost:${PORT}`);
   console.log(`   Outputs saved to: ${OUTPUTS_DIR}`);
   console.log(`   Server GEMINI_API_KEY configured: ${process.env.GEMINI_API_KEY ? 'YES' : 'NO (enter in UI)'}\n`);
 });
+
+// Allow long-running 4K/8K & background-polled generations without Node closing the socket early
+server.requestTimeout = 660_000;
+server.headersTimeout = 670_000;
+server.keepAliveTimeout = 65_000;

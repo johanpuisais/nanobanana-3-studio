@@ -16,10 +16,11 @@ Application web complète pour exploiter toutes les capacités de l'API **Google
 
 ## Fonctionnalités
 
-- **Studio & Édition Multi-Tours** : chaînage stateful (`previous_interaction_id`), jusqu'à **14 images de référence**, injection rapide de codes couleurs `#HEX` et polices, ratios étendus (`1:1`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, `8:1`), dimensions personnalisées `WxH`, résolutions `512 / 1K / 2K / 4K / 8K`, `thinking_level`, `seed`, `system_instruction`.
+- **Studio & Édition Multi-Tours** : chaînage stateful (`previous_interaction_id`), jusqu'à **14 images de référence** (avec optimisation automatique préservant la résolution **4K** et la transparence alpha pour les images très lourdes/8K), mémorisation des paramètres par mode, injection rapide de codes couleurs `#HEX` et polices, ratios étendus (`1:1`, `16:9`, `21:9`, `1:4`, `4:1`, `1:8`, `8:1`), dimensions personnalisées `WxH`, résolutions `512 / 1K / 2K / 4K / 8K`, `thinking_level`, `seed`, `system_instruction`.
+- **Exécution Asynchrone Anti-Timeout (`background: true`)** : exécution en arrière-plan avec polling `interactions.get()` (et bascule automatique en synchrone si non supporté) pour éviter les timeouts `504 deadline_exceeded` sur les rendus lourds.
 - **Google Search & Image Grounding** : `tools: [{ type: "google_search", search_types: ["web_search", "image_search"] }]` avec affichage des requêtes et sources.
 - **Fond Transparent Alpha (RGBA)** : `background: "transparent"` + prévisualisation sur damier clair/sombre/noir/blanc.
-- **Décomposition en Calques** : compositeur interactif (visibilité, mode Solo, opacité, ordre Z, vue grille éclatée, export composite PNG ou tous les calques).
+- **Décomposition & Édition de Calques** : compositeur et éditeur interactif (sélection directe par objet sur pixels opaques, déplacer, redimensionner par poignées, pivoter, miroir H/V, verrouillage, visibilité, mode Solo, opacité, ordre Z, vue aperçu propre / grille éclatée, export PNG pleine résolution et sauvegarde directe dans `outputs/` & la Galerie).
 - **SVG Multicouches Éditables (`svg_layering`)** : modification en direct des nœuds `<text>`, visibilité des groupes `<g>`, éditeur de code SVG, export `.svg` et `.png`.
 - **Édition par Masque Binaire (`reference_type: "mask"`)** : canvas de peinture intégré générant automatiquement un masque binaire noir/blanc à la résolution exacte de l'image source.
 - **Upscaling Direct (`task: "upscale"`)** : suréchantillonnage 2K / 4K / 8K avec comparateur Avant/Après et lecture des dimensions en pixels.

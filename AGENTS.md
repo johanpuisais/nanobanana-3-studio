@@ -16,7 +16,7 @@ Ce fichier décrit l'architecture, les contrats API et les invariants techniques
 | `src/App.tsx` | Orchestrateur UI des 7 modes, multi-tours, paramètres, pipelines croisés, galerie persistante |
 | `src/data/presets.ts` | Définition des 7 modes (`STUDIO_MODES`), presets (`MODE_PRESETS`), `ASPECT_RATIOS` |
 | `src/components/MaskCanvas.tsx` | Canvas masque binaire noir/blanc à la résolution naturelle de l'image |
-| `src/components/LayerCompositor.tsx` | Compositeur RGBA multicouches (visibilité, Solo, opacité, ordre Z, export) |
+| `src/components/LayerCompositor.tsx` | Éditeur & compositeur RGBA multicouches (déplacer, redimensionner, pivoter, miroir, verrouillage, Solo, opacité, ordre Z, export PNG & sauvegarde galerie) |
 | `src/components/SvgLiveEditor.tsx` | Éditeur live des nœuds `<text>` et groupes `<g>` des SVG générés |
 | `src/components/CompareSlider.tsx` | Comparateur Avant/Après à rideau + mode superposition + dimensions pixels |
 | `src/components/ApiInspectorModal.tsx` | Inspecteur JSON et générateurs cURL / TypeScript / Python |
@@ -29,8 +29,9 @@ Base URL par défaut : `http://localhost:3001` (ou `http://localhost:5173` en de
 - `GET /api/history` → `{ turns: StudioResponsePayload[], outputsDir }`
 - `POST /api/interact`
   - Header optionnel : `x-gemini-api-key: <GEMINI_API_KEY>` (sinon utilise `.env`)
-  - Body : `StudioRequestPayload` (voir `shared/types.ts`)
+  - Body : `StudioRequestPayload` (voir `shared/types.ts` — supporte `backgroundExecution` activé par défaut avec polling `interactions.get` et bascule auto en synchrone)
   - Retour : `StudioResponsePayload` avec médias déjà persistés dans `outputs/` (`media[i].url` = `/outputs/...`)
+- `POST /api/save-composite` → enregistre un composite édité (base64 PNG) dans `outputs/` et renvoie le `StudioResponsePayload` associé
 - `DELETE /api/history/:id` → supprime le sous-dossier `:id` dans `outputs/` (protégé contre path traversal)
 - `DELETE /api/history` → purge tous les sous-dossiers de `outputs/`
 - `POST /api/open-outputs` → ouvre `outputs/` dans Explorer/Finder/xdg-open

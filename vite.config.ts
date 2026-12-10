@@ -10,8 +10,8 @@ export default defineConfig({
       '/api': {
         target: 'http://localhost:3001',
         changeOrigin: true,
-        timeout: 360000,
-        proxyTimeout: 360000,
+        timeout: 660000,
+        proxyTimeout: 660000,
       },
       '/outputs': {
         target: 'http://localhost:3001',

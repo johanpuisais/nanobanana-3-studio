@@ -26,7 +26,9 @@ Lors de la validation en conditions réelles sur la **Gemini Developer API** (Go
 - **Exclusion des paramètres Enterprise/Vertex** : `person_generation` et `prominent_people` provoquent une erreur `400 invalid_request` sur la Gemini Developer API (réservés à Vertex / Enterprise Agent Platform). Le backend les filtre systématiquement.
 - **Cohérence transparence / MIME** : dès que `background === "transparent"` (ou en mode `perception`), le backend force `mime_type: "image/png"` pour éviter les `400 INVALID_ARGUMENT` avec JPEG.
 - **Exclusivité des tâches monotours** : lorsque `task` vaut `"svg_layering"` ou `"upscale"`, le serveur omet automatiquement `previous_interaction_id` et `tools` (`google_search`), qui sont mutuellement exclusifs.
-- **Timeout long** : configuré à `300 000 ms` (5 minutes) côté SDK et `360 000 ms` côté proxy Vite pour absorber sereinement les rendus 4K/8K et les décompositions multicouches.
+- **Exécution asynchrone (`background: true` + polling) et timeouts étendus** : `server/index.ts` lance par défaut les requêtes en mode asynchrone avec polling `ai.interactions.get(id)` (jusqu'à 10 min, avec bascule automatique en synchrone si non supporté et diagnostic enrichi sur `504 deadline_exceeded`), évitant les timeouts synchrones sur les rendus `4K`/`8K` ou `thinking_level: high`. Les timeouts Express et proxy Vite sont étendus à 11 min (`660 000 ms`) et la limite JSON à `150mb`.
+- **Optimisation 4K des références lourdes** : côté client (`optimizeReferenceImage`), les images de référence dépassant `4096 px` (ex. PNG 8K de 76 Mo) ou `10 Mo` sont optimisées en conservant une résolution **4K** (`4096 px` max) et le canal alpha PNG lorsqu'il est présent ; les modes **Masque** et **Upscale** conservent toujours le fichier exact.
+- **Mémorisation des paramètres par mode** : chaque onglet mémorise ses propres réglages (`imageSize`, `thinkingLevel`, `aspectRatio`, `mimeType`, `background`, etc.) afin que le passage par *Upscale* (`8K`) ou *Perception* (`high`) ne modifie plus les autres modes.
 
 ### 1.4 Architecture globale
 
@@ -55,7 +57,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | **Studio & Multi-Tours** | `CORE` | `previous_interaction_id`, jusqu'à 14 `image` en `input`, `tools: google_search` (`web_search`, `image_search`), `thinking_level`, `seed`, `system_instruction` | Chaînage stateful de tours, sélecteur de couleurs `#HEX` et polices, affichage des pensées (*Thinking*) et sources de grounding |
 | **Fond Transparent Alpha** | `RGBA` | `response_format.background: "transparent"`, `mime_type: "image/png"` | Prévisualisation sur 4 fonds commutables (damier sombre, damier clair, noir pur, blanc pur) |
-| **Décomposition Calques** | `LAYERS` | `thinking_level: "high"`, prompt structuré multi-calques RGBA | **Compositeur de calques** : vue empilée + vue grille éclatée, visibilité par calque, mode **Solo**, slider d'opacité, ordre Z, export composite PNG ou téléchargement groupé |
+| **Décomposition Calques** | `LAYERS` | `thinking_level: "high"`, prompt structuré multi-calques RGBA | **Éditeur & Compositeur de calques** : vue Édition (déplacer, redimensionner, pivoter, miroir H/V, verrouillage, sélection par objet alpha) + vue Aperçu propre + vue Grille éclatée, visibilité, mode **Solo**, opacité, ordre Z, export PNG pleine résolution, enregistrement direct dans la galerie (`POST /api/save-composite`) et téléchargement groupé |
 | **SVG Multicouches** | `VECTOR` | `generation_config.image_config.task: "svg_layering"` (monotour) | **Éditeur SVG Live** : détection automatique des `<text>` éditables en direct, affichage/masquage des groupes `<g>`, éditeur de code XML brut, bascule aperçu PNG, export `.svg` modifié |
 | **Masque Binaire** | `MASK` | `annotations: [{ type: "image_metadata", reference_type: "base_image" \| "mask" }]` | **Canvas de peinture** à la résolution native (pinceau, gomme, taille, inversion, annulation) + comparateur Avant/Après |
 | **Upscale 2K / 4K / 8K** | `8K` | `generation_config.image_config.task: "upscale"`, `image_size: "2K" \| "4K" \| "8K"` | Comparateur **Avant / Après** à rideau avec lecture automatique des dimensions exactes en pixels (avant → après) |
@@ -112,7 +114,8 @@ flowchart LR
 #### C. Décomposer une image en calques exploitables
 1. Depuis une image existante, cliquez sur **Décomposer** (ou importez une image dans l'onglet **Calques**).
 2. Ajustez si besoin la liste des calques voulus dans le prompt, puis lancez.
-3. Utilisez la **Pile de calques** à droite pour masquer/afficher chaque calque, isoler en **Solo**, régler l'opacité, réordonner ou tout télécharger en PNG transparents.
+3. Utilisez la vue **Édition** pour déplacer, redimensionner (poignées d'angle / échelle), pivoter (poignée haute / degrés), retourner (miroir H/V) ou verrouiller chaque calque, et la **Pile de calques** à droite pour la visibilité, le mode **Solo**, l'opacité et l'ordre Z.
+4. Cliquez sur **Exporter PNG** pour télécharger la composition modifiée à pleine résolution, ou sur **Enregistrer** pour la sauvegarder directement dans `outputs/` et la Galerie.
 
 #### D. Générer et éditer un SVG vectoriel en direct
 1. Allez dans **SVG Live** et décrivez votre affiche, badge ou carte.
@@ -157,6 +160,8 @@ Lorsque le serveur tourne (`http://localhost:3001`), un agent IA peut piloter to
   Exécute une interaction `gemini-nano-banana-3`, enregistre les fichiers sur disque et renvoie un `StudioResponsePayload`.
   - Header optionnel : `x-gemini-api-key: <CLE>` (prioritaire sur `process.env.GEMINI_API_KEY`).
   - Corps JSON : `StudioRequestPayload` (défini dans `shared/types.ts`).
+- **`POST /api/save-composite`**
+  Enregistre une composition éditée (PNG base64) dans `outputs/` avec son `metadata.json` et renvoie le `StudioResponsePayload` prêt pour la galerie.
 - **`DELETE /api/history/:id`** / **`DELETE /api/history`**
   Supprime un dossier de génération précis ou vide `outputs/`.
 - **`POST /api/open-outputs`**
@@ -191,7 +196,7 @@ La réponse contient :
 - `src/App.tsx` — État global du studio, 7 modes, barre supérieure, panneau paramètres, pipelines croisés, galerie.
 - `src/data/presets.ts` — Métadonnées des modes, presets de prompts, ratios supportés, nuanciers et polices.
 - `src/components/MaskCanvas.tsx` — Peinture de masque et export PNG binaire (`#FFFFFF` / `#000000`) aligné à la résolution naturelle.
-- `src/components/LayerCompositor.tsx` — Pile de calques RGBA, mode Solo, opacité, ordre Z, export composite canvas.
+- `src/components/LayerCompositor.tsx` — Éditeur & compositeur de calques RGBA (détection de boîte englobante alpha, déplacer/redimensionner/pivoter/miroir/verrouillage, mode Solo, opacité, ordre Z, export composite pleine résolution et enregistrement galerie).
 - `src/components/SvgLiveEditor.tsx` — Parsing DOM XML du SVG (`<text>`, `<g>`), édition live et sérialisation.
 - `src/components/CompareSlider.tsx` — Comparateur rideau Avant/Après + mode superposition + lecture des dimensions pixels.
 - `src/components/ApiInspectorModal.tsx` — Inspecteur JSON & générateurs de code (cURL / TypeScript / Python).

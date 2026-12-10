@@ -38,6 +38,9 @@ export interface InputImagePayload {
   data: string; // raw base64 without data: prefix
   mimeType: string;
   referenceType?: 'base_image' | 'mask';
+  width?: number;
+  height?: number;
+  wasOptimized?: boolean;
 }
 
 export interface StudioRequestPayload {
@@ -62,6 +65,7 @@ export interface StudioRequestPayload {
   webSearch?: boolean;
   imageSearch?: boolean;
   store?: boolean;
+  backgroundExecution?: boolean; // Run via background: true + polling (with automatic sync fallback)
 }
 
 export interface GeneratedMediaItem {
@@ -95,6 +99,7 @@ export interface StudioResponsePayload {
   created?: string;
   timestamp: number;
   durationMs: number;
+  executedInBackground?: boolean;
   mode: StudioMode;
   prompt: string;
   previousInteractionId?: string;
