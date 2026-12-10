@@ -6,9 +6,9 @@ Application web complète pour exploiter toutes les capacités de l'API **Google
 
 ## Captures d'écran
 
-| Studio — génération & galerie | Éditeur de calques — déplacer, redimensionner & pivoter |
+| Studio — génération & galerie | Éditeur de calques — plein écran, magnétisme & fusion |
 | :---: | :---: |
-| ![Studio](./docs/screenshots/studio-generation.png) | ![Éditeur de calques](./docs/screenshots/editeur-calques.png) |
+| ![Studio](./docs/screenshots/studio-generation.png) | ![Éditeur de calques plein écran](./docs/screenshots/editeur-calques-plein-ecran.png) |
 
 | SVG Live — code et textes éditables | Inspecteur API — JSON, cURL, TypeScript & Python |
 | :---: | :---: |
@@ -20,7 +20,7 @@ Application web complète pour exploiter toutes les capacités de l'API **Google
 - **Exécution Asynchrone Anti-Timeout (`background: true`)** : exécution en arrière-plan avec polling `interactions.get()` (et bascule automatique en synchrone si non supporté) pour éviter les timeouts `504 deadline_exceeded` sur les rendus lourds.
 - **Google Search & Image Grounding** : `tools: [{ type: "google_search", search_types: ["web_search", "image_search"] }]` avec affichage des requêtes et sources.
 - **Fond Transparent Alpha (RGBA)** : `background: "transparent"` + prévisualisation sur damier clair/sombre/noir/blanc.
-- **Décomposition & Édition de Calques** : compositeur et éditeur interactif (sélection directe par objet sur pixels opaques, déplacer, redimensionner par poignées, pivoter, miroir H/V, verrouillage, visibilité, mode Solo, opacité, ordre Z, vue aperçu propre / grille éclatée, export PNG pleine résolution et sauvegarde directe dans `outputs/` & la Galerie).
+- **Décomposition & Édition de Calques** : éditeur et compositeur interactif complet (**mode plein écran**, **magnétisme** avec lignes guides sur bords/centres/autres calques, **16 modes de fusion** et **opacité** synchronisés 1:1 aperçu ↔ export PNG, sélection directe par objet alpha, déplacer, redimensionner, pivoter, miroir H/V, verrouillage, Solo, ordre Z, export PNG pleine résolution et sauvegarde directe dans `outputs/` & la Galerie — voir [guide dédié](./docs/EDITEUR_CALQUES.md)).
 - **SVG Multicouches Éditables (`svg_layering`)** : modification en direct des nœuds `<text>`, visibilité des groupes `<g>`, éditeur de code SVG, export `.svg` et `.png`.
 - **Édition par Masque Binaire (`reference_type: "mask"`)** : canvas de peinture intégré générant automatiquement un masque binaire noir/blanc à la résolution exacte de l'image source.
 - **Upscaling Direct (`task: "upscale"`)** : suréchantillonnage 2K / 4K / 8K avec comparateur Avant/Après et lecture des dimensions en pixels.
@@ -83,8 +83,10 @@ git commit -m "Initial commit: Nano Banana 3 Studio"
 
 ## Documentation complète
 
+- **Guide complet de l'Éditeur de Calques** : [`docs/EDITEUR_CALQUES.md`](./docs/EDITEUR_CALQUES.md)
 - **Conception, fonctionnalités & guides (Humains + Agents IA)** : [`docs/CONCEPTION_ET_GUIDE.md`](./docs/CONCEPTION_ET_GUIDE.md)
 - **Guide opérationnel rapide pour Agents IA** : [`AGENTS.md`](./AGENTS.md)
+- **Historique des versions** : [`CHANGELOG.md`](./CHANGELOG.md)
 
 ## Licence
 

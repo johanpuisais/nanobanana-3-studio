@@ -12,6 +12,9 @@ import {
   Layers,
   Loader2,
   Lock,
+  Magnet,
+  Maximize2,
+  Minimize2,
   Move,
   Package,
   RotateCcw,
@@ -22,6 +25,67 @@ import {
 } from 'lucide-react';
 import type { GeneratedMediaItem, StudioResponsePayload } from '../../shared/types';
 import { downloadDataUrl, formatMediaSize, mediaToDataUrl } from '../utils/studio';
+
+type CanvasBgKey = 'checker-dark' | 'checker-light' | 'black' | 'white';
+
+const FULLSCREEN_BG_OPTIONS: ReadonlyArray<{ key: CanvasBgKey; label: string; cls: string }> = [
+  { key: 'checker-dark', label: 'Damier sombre', cls: 'checkerboard-dark' },
+  { key: 'checker-light', label: 'Damier clair', cls: 'checkerboard-light' },
+  { key: 'black', label: 'Noir', cls: 'bg-black' },
+  { key: 'white', label: 'Blanc', cls: 'bg-white' },
+];
+
+type LayerBlendMode =
+  | 'source-over'
+  | 'multiply'
+  | 'screen'
+  | 'overlay'
+  | 'darken'
+  | 'lighten'
+  | 'color-dodge'
+  | 'color-burn'
+  | 'soft-light'
+  | 'hard-light'
+  | 'difference'
+  | 'exclusion'
+  | 'hue'
+  | 'saturation'
+  | 'color'
+  | 'luminosity';
+
+interface BlendModeOption {
+  value: LayerBlendMode;
+  css: React.CSSProperties['mixBlendMode'];
+  label: string;
+  shortLabel: string;
+}
+
+const LAYER_BLEND_MODES: BlendModeOption[] = [
+  { value: 'source-over', css: 'normal', label: 'Normal', shortLabel: 'Normal' },
+  { value: 'multiply', css: 'multiply', label: 'Produit (Multiply)', shortLabel: 'Produit' },
+  { value: 'screen', css: 'screen', label: 'Superposition (Screen)', shortLabel: 'Superp.' },
+  { value: 'overlay', css: 'overlay', label: 'Incrustation (Overlay)', shortLabel: 'Incrust.' },
+  { value: 'darken', css: 'darken', label: 'Obscurcir (Darken)', shortLabel: 'Obscurcir' },
+  { value: 'lighten', css: 'lighten', label: 'Éclaircir (Lighten)', shortLabel: 'Éclaircir' },
+  { value: 'color-dodge', css: 'color-dodge', label: 'Densité couleur - (Dodge)', shortLabel: 'Dodge' },
+  { value: 'color-burn', css: 'color-burn', label: 'Densité couleur + (Burn)', shortLabel: 'Burn' },
+  { value: 'soft-light', css: 'soft-light', label: 'Lumière tamisée (Soft)', shortLabel: 'Tamisée' },
+  { value: 'hard-light', css: 'hard-light', label: 'Lumière crue (Hard)', shortLabel: 'Crue' },
+  { value: 'difference', css: 'difference', label: 'Différence', shortLabel: 'Diff.' },
+  { value: 'exclusion', css: 'exclusion', label: 'Exclusion', shortLabel: 'Excl.' },
+  { value: 'hue', css: 'hue', label: 'Teinte (Hue)', shortLabel: 'Teinte' },
+  { value: 'saturation', css: 'saturation', label: 'Saturation', shortLabel: 'Satur.' },
+  { value: 'color', css: 'color', label: 'Couleur', shortLabel: 'Couleur' },
+  { value: 'luminosity', css: 'luminosity', label: 'Luminosité', shortLabel: 'Lumin.' },
+];
+
+const BLEND_MODE_MAP = new Map<LayerBlendMode, BlendModeOption>(
+  LAYER_BLEND_MODES.map((m) => [m.value, m]),
+);
+
+const SNAP_THRESHOLD_PX = 7;
+const ROTATION_SNAP_DEG = 4;
+const CARDINAL_ANGLES = [-180, -135, -90, -45, 0, 45, 90, 135, 180];
 
 interface LayerBBox {
   x: number; // normalized [0..1]
@@ -49,15 +113,23 @@ interface LayerState {
   item: GeneratedMediaItem;
   visible: boolean;
   opacity: number;
+  blendMode: LayerBlendMode;
   locked: boolean;
   transform: LayerTransform;
   bbox: LayerBBox;
   mask?: LayerAlphaMask;
 }
 
+interface SnapGuides {
+  vertical: number[];
+  horizontal: number[];
+}
+
 interface LayerCompositorProps {
   items: GeneratedMediaItem[];
   bgClass: string;
+  canvasBg?: CanvasBgKey;
+  onCanvasBgChange?: (bg: CanvasBgKey) => void;
   sourceTurnId?: string;
   sourcePrompt?: string;
   onCompositeSaved?: (savedTurn: StudioResponsePayload) => void;
@@ -85,14 +157,47 @@ function isTransformModified(t: LayerTransform): boolean {
   );
 }
 
+function isLayerEdited(layer: LayerState): boolean {
+  return (
+    isTransformModified(layer.transform) ||
+    layer.blendMode !== 'source-over' ||
+    layer.opacity !== 100
+  );
+}
+
 function normalizeAngle(deg: number): number {
-  let a = ((deg + 180) % 360 + 360) % 360 - 180;
+  let a = (((deg + 180) % 360) + 360) % 360 - 180;
   if (a === -180) a = 180;
   return Math.round(a * 10) / 10;
 }
 
 function clamp(val: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, val));
+}
+
+function computeVisualAABB(
+  bbox: LayerBBox,
+  transform: LayerTransform,
+  W: number,
+  H: number,
+): { left: number; cx: number; right: number; top: number; cy: number; bottom: number } {
+  const cx = bbox.x + bbox.w / 2 + transform.dx;
+  const cy = bbox.y + bbox.h / 2 + transform.dy;
+  const bwPx = bbox.w * transform.scale * W;
+  const bhPx = bbox.h * transform.scale * H;
+  const rad = (transform.rotation * Math.PI) / 180;
+  const cos = Math.abs(Math.cos(rad));
+  const sin = Math.abs(Math.sin(rad));
+  const halfW = (bwPx * cos + bhPx * sin) / (2 * Math.max(1, W));
+  const halfH = (bwPx * sin + bhPx * cos) / (2 * Math.max(1, H));
+  return {
+    left: cx - halfW,
+    cx,
+    right: cx + halfW,
+    top: cy - halfH,
+    cy,
+    bottom: cy + halfH,
+  };
 }
 
 async function analyzeLayerImage(
@@ -181,6 +286,10 @@ type DragSession =
       startDy: number;
       stageWidth: number;
       stageHeight: number;
+      layerBBox: LayerBBox;
+      layerTransform: LayerTransform;
+      snapTargetsX: number[];
+      snapTargetsY: number[];
     }
   | {
       kind: 'scale';
@@ -202,6 +311,8 @@ type DragSession =
 export const LayerCompositor: React.FC<LayerCompositorProps> = ({
   items,
   bgClass,
+  canvasBg,
+  onCanvasBgChange,
   sourceTurnId,
   sourcePrompt,
   onCompositeSaved,
@@ -211,12 +322,43 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
   const [soloId, setSoloId] = useState<string | null>(null);
   const [viewMode, setViewMode] = useState<'edit' | 'composite' | 'grid'>('edit');
   const [selectedLayerId, setSelectedLayerId] = useState<string | null>(null);
+  const [snapEnabled, setSnapEnabled] = useState(true);
+  const [activeGuides, setActiveGuides] = useState<SnapGuides>({ vertical: [], horizontal: [] });
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragSession | null>(null);
+  const snapEnabledRef = useRef(snapEnabled);
+  const baseSizeRef = useRef(baseSize);
+
+  useEffect(() => {
+    snapEnabledRef.current = snapEnabled;
+  }, [snapEnabled]);
+
+  useEffect(() => {
+    baseSizeRef.current = baseSize;
+  }, [baseSize]);
+
+  // Lock page scroll and listen for Escape when fullscreen editor is active
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+    window.addEventListener('keydown', onEsc);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      window.removeEventListener('keydown', onEsc);
+    };
+  }, [isFullscreen]);
 
   // Initialize layers & analyze tight alpha bounding boxes
   useEffect(() => {
@@ -225,6 +367,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
       item,
       visible: true,
       opacity: 100,
+      blendMode: 'source-over',
       locked: idx === 0 && items.length > 1, // Lock background layer by default (easily unlockable)
       transform: { ...DEFAULT_TRANSFORM },
       bbox: FULL_BBOX,
@@ -232,6 +375,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
     setLayers(initial);
     setSoloId(null);
     setSelectedLayerId(items.length > 1 ? items[1].id : items[0]?.id || null);
+    setActiveGuides({ vertical: [], horizontal: [] });
     setSaveFeedback(null);
     setSaveError(null);
 
@@ -263,10 +407,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
     [layers, selectedLayerId],
   );
 
-  const hasAnyTransform = useMemo(
-    () => layers.some((l) => isTransformModified(l.transform)),
-    [layers],
-  );
+  const hasAnyEdits = useMemo(() => layers.some(isLayerEdited), [layers]);
 
   const updateLayerTransform = useCallback(
     (id: string, patch: Partial<LayerTransform>) => {
@@ -279,12 +420,34 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
     [],
   );
 
-  const resetLayerTransform = (id: string) => {
-    updateLayerTransform(id, { ...DEFAULT_TRANSFORM });
+  const updateLayerBlendMode = (id: string, blendMode: LayerBlendMode) => {
+    setLayers((prev) => prev.map((l) => (l.item.id === id ? { ...l, blendMode } : l)));
   };
 
-  const resetAllTransforms = () => {
-    setLayers((prev) => prev.map((l) => ({ ...l, transform: { ...DEFAULT_TRANSFORM } })));
+  const resetLayer = (id: string) => {
+    setLayers((prev) =>
+      prev.map((l) =>
+        l.item.id === id
+          ? {
+              ...l,
+              transform: { ...DEFAULT_TRANSFORM },
+              blendMode: 'source-over',
+              opacity: 100,
+            }
+          : l,
+      ),
+    );
+  };
+
+  const resetAllEdits = () => {
+    setLayers((prev) =>
+      prev.map((l) => ({
+        ...l,
+        transform: { ...DEFAULT_TRANSFORM },
+        blendMode: 'source-over',
+        opacity: 100,
+      })),
+    );
   };
 
   const moveLayerOrder = (index: number, delta: number) => {
@@ -344,7 +507,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [viewMode, selectedLayerId, layers, baseSize, updateLayerTransform]);
 
-  // Global pointer move / up listeners during interactive drag
+  // Global pointer move / up listeners during interactive drag (with snapping & guide lines)
   useEffect(() => {
     const onPointerMove = (e: PointerEvent) => {
       const drag = dragRef.current;
@@ -357,34 +520,116 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
           if (Math.abs(deltaX) > Math.abs(deltaY)) deltaY = 0;
           else deltaX = 0;
         }
-        updateLayerTransform(drag.layerId, {
-          dx: drag.startDx + deltaX,
-          dy: drag.startDy + deltaY,
-        });
+
+        let nextDx = drag.startDx + deltaX;
+        let nextDy = drag.startDy + deltaY;
+        const vGuides: number[] = [];
+        const hGuides: number[] = [];
+
+        if (snapEnabledRef.current && !e.altKey) {
+          const { w: W, h: H } = baseSizeRef.current;
+          const threshX = SNAP_THRESHOLD_PX / Math.max(1, drag.stageWidth);
+          const threshY = SNAP_THRESHOLD_PX / Math.max(1, drag.stageHeight);
+
+          const candidateAabb = computeVisualAABB(
+            drag.layerBBox,
+            { ...drag.layerTransform, dx: nextDx, dy: nextDy },
+            W,
+            H,
+          );
+
+          const xAnchors = [candidateAabb.left, candidateAabb.cx, candidateAabb.right];
+          let bestXDist = threshX;
+          let bestXAdjust = 0;
+          let snappedX = false;
+          for (const anchor of xAnchors) {
+            for (const target of drag.snapTargetsX) {
+              const dist = Math.abs(target - anchor);
+              if (dist <= bestXDist) {
+                bestXDist = dist;
+                bestXAdjust = target - anchor;
+                snappedX = true;
+              }
+            }
+          }
+          if (snappedX) {
+            nextDx += bestXAdjust;
+            for (const anchor of xAnchors) {
+              const shifted = anchor + bestXAdjust;
+              for (const target of drag.snapTargetsX) {
+                if (Math.abs(shifted - target) < 0.0015 && !vGuides.includes(target)) {
+                  vGuides.push(target);
+                }
+              }
+            }
+          }
+
+          const yAnchors = [candidateAabb.top, candidateAabb.cy, candidateAabb.bottom];
+          let bestYDist = threshY;
+          let bestYAdjust = 0;
+          let snappedY = false;
+          for (const anchor of yAnchors) {
+            for (const target of drag.snapTargetsY) {
+              const dist = Math.abs(target - anchor);
+              if (dist <= bestYDist) {
+                bestYDist = dist;
+                bestYAdjust = target - anchor;
+                snappedY = true;
+              }
+            }
+          }
+          if (snappedY) {
+            nextDy += bestYAdjust;
+            for (const anchor of yAnchors) {
+              const shifted = anchor + bestYAdjust;
+              for (const target of drag.snapTargetsY) {
+                if (Math.abs(shifted - target) < 0.0015 && !hGuides.includes(target)) {
+                  hGuides.push(target);
+                }
+              }
+            }
+          }
+        }
+
+        setActiveGuides({ vertical: vGuides, horizontal: hGuides });
+        updateLayerTransform(drag.layerId, { dx: nextDx, dy: nextDy });
       } else if (drag.kind === 'scale') {
         const curDist = Math.hypot(
           e.clientX - drag.centerClientX,
           e.clientY - drag.centerClientY,
         );
         const ratio = curDist / Math.max(8, drag.startDist);
-        const nextScale = clamp(Math.round(drag.startScale * ratio * 100) / 100, 0.05, 4);
+        let nextScale = clamp(Math.round(drag.startScale * ratio * 100) / 100, 0.05, 4);
+        if (snapEnabledRef.current && !e.altKey && Math.abs(nextScale - 1) <= 0.03) {
+          nextScale = 1; // Magnetic snap back to 100%
+        }
         updateLayerTransform(drag.layerId, { scale: nextScale });
       } else if (drag.kind === 'rotate') {
         const curAngle = Math.atan2(
           e.clientY - drag.centerClientY,
           e.clientX - drag.centerClientX,
         );
-        let deltaDeg = ((curAngle - drag.startAngle) * 180) / Math.PI;
+        const deltaDeg = ((curAngle - drag.startAngle) * 180) / Math.PI;
         let nextRot = normalizeAngle(drag.startRotation + deltaDeg);
         if (e.shiftKey) {
           nextRot = normalizeAngle(Math.round(nextRot / 15) * 15);
+        } else if (snapEnabledRef.current && !e.altKey) {
+          for (const snapDeg of CARDINAL_ANGLES) {
+            if (Math.abs(nextRot - snapDeg) <= ROTATION_SNAP_DEG) {
+              nextRot = snapDeg === -180 ? 180 : snapDeg;
+              break;
+            }
+          }
         }
         updateLayerTransform(drag.layerId, { rotation: nextRot });
       }
     };
 
     const onPointerUp = () => {
-      dragRef.current = null;
+      if (dragRef.current) {
+        dragRef.current = null;
+        setActiveGuides({ vertical: [], horizontal: [] });
+      }
     };
 
     window.addEventListener('pointermove', onPointerMove);
@@ -452,11 +697,38 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
     return null;
   };
 
+  const buildSnapTargets = (draggingLayerId: string): { x: number[]; y: number[] } => {
+    const xSet = new Set<number>([0, 0.5, 1]);
+    const ySet = new Set<number>([0, 0.5, 1]);
+    const W = baseSize.w;
+    const H = baseSize.h;
+
+    for (const other of layers) {
+      if (other.item.id === draggingLayerId) continue;
+      const isShown = soloId ? other.item.id === soloId : other.visible;
+      if (!isShown || other.opacity <= 0) continue;
+      // Skip full-frame background layers (their edges are already 0 / 0.5 / 1)
+      if (other.bbox.w > 0.96 && other.bbox.h > 0.96 && !isTransformModified(other.transform)) {
+        continue;
+      }
+      const aabb = computeVisualAABB(other.bbox, other.transform, W, H);
+      xSet.add(aabb.left);
+      xSet.add(aabb.cx);
+      xSet.add(aabb.right);
+      ySet.add(aabb.top);
+      ySet.add(aabb.cy);
+      ySet.add(aabb.bottom);
+    }
+
+    return { x: Array.from(xSet), y: Array.from(ySet) };
+  };
+
   const startMoveDrag = (e: React.PointerEvent, layer: LayerState) => {
     if (layer.locked) return;
     const stage = stageRef.current;
     if (!stage) return;
     const rect = stage.getBoundingClientRect();
+    const targets = buildSnapTargets(layer.item.id);
     dragRef.current = {
       kind: 'move',
       layerId: layer.item.id,
@@ -466,6 +738,10 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
       startDy: layer.transform.dy,
       stageWidth: rect.width,
       stageHeight: rect.height,
+      layerBBox: layer.bbox,
+      layerTransform: layer.transform,
+      snapTargetsX: targets.x,
+      snapTargetsY: targets.y,
     };
   };
 
@@ -555,12 +831,13 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
     ctx.imageSmoothingQuality = 'high';
 
     for (const { img, layer } of loaded) {
-      const { bbox, transform, opacity } = layer;
+      const { bbox, transform, opacity, blendMode } = layer;
       const cx = (bbox.x + bbox.w / 2) * w;
       const cy = (bbox.y + bbox.h / 2) * h;
 
       ctx.save();
       ctx.globalAlpha = opacity / 100;
+      ctx.globalCompositeOperation = blendMode;
       ctx.translate(cx + transform.dx * w, cy + transform.dy * h);
       ctx.rotate((transform.rotation * Math.PI) / 180);
       ctx.scale(
@@ -580,7 +857,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
     if (!dataUrl) return;
     downloadDataUrl(
       dataUrl,
-      hasAnyTransform ? 'nano-banana-3-composite-edite.png' : 'nano-banana-3-composite.png',
+      hasAnyEdits ? 'nano-banana-3-composite-edite.png' : 'nano-banana-3-composite.png',
     );
   };
 
@@ -632,53 +909,97 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
     selectedLayer &&
     (soloId ? selectedLayer.item.id === soloId : selectedLayer.visible);
 
+  const stageMaxWidth = isFullscreen
+    ? `min(100%, calc((100vh - 155px) * ${baseSize.w} / ${baseSize.h}))`
+    : `min(100%, calc(520px * ${baseSize.w} / ${baseSize.h}))`;
+
   return (
-    <div className="flex flex-col gap-4">
+    <div
+      className={
+        isFullscreen
+          ? 'fixed inset-0 z-50 flex flex-col gap-3 bg-[#0B0C0F] p-4'
+          : 'flex flex-col gap-4'
+      }
+    >
       {/* Top Toolbar */}
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#13151B] p-1">
-          <button
-            type="button"
-            onClick={() => setViewMode('edit')}
-            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              viewMode === 'edit'
-                ? 'bg-amber-400/20 text-amber-300'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Move className="h-3.5 w-3.5" /> Édition ({layers.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('composite')}
-            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              viewMode === 'composite'
-                ? 'bg-sky-500/20 text-sky-300'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Layers className="h-3.5 w-3.5" /> Aperçu propre
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('grid')}
-            className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
-              viewMode === 'grid'
-                ? 'bg-sky-500/20 text-sky-300'
-                : 'text-zinc-400 hover:text-zinc-200'
-            }`}
-          >
-            <Grid2x2 className="h-3.5 w-3.5" /> Calques séparés
-          </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#13151B] p-1">
+            <button
+              type="button"
+              onClick={() => setViewMode('edit')}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                viewMode === 'edit'
+                  ? 'bg-amber-400/20 text-amber-300'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Move className="h-3.5 w-3.5" /> Édition ({layers.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('composite')}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                viewMode === 'composite'
+                  ? 'bg-sky-500/20 text-sky-300'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Layers className="h-3.5 w-3.5" /> Aperçu propre
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+                viewMode === 'grid'
+                  ? 'bg-sky-500/20 text-sky-300'
+                  : 'text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Grid2x2 className="h-3.5 w-3.5" /> Calques séparés
+            </button>
+          </div>
+
+          {viewMode === 'edit' && (
+            <button
+              type="button"
+              onClick={() => setSnapEnabled((v) => !v)}
+              title="Magnétisme : aimante sur les bords, centres et autres calques (maintenir Alt pour ignorer temporairement)"
+              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+                snapEnabled
+                  ? 'border-cyan-400/40 bg-cyan-400/15 text-cyan-200'
+                  : 'border-white/10 bg-[#13151B] text-zinc-400 hover:text-zinc-200'
+              }`}
+            >
+              <Magnet className="h-3.5 w-3.5" />
+              Magnétisme {snapEnabled ? 'ON' : 'OFF'}
+            </button>
+          )}
+
+          {isFullscreen && onCanvasBgChange && (
+            <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#13151B] p-1">
+              {FULLSCREEN_BG_OPTIONS.map((opt) => (
+                <button
+                  key={opt.key}
+                  type="button"
+                  title={opt.label}
+                  onClick={() => onCanvasBgChange(opt.key)}
+                  className={`h-5 w-5 rounded border transition ${opt.cls} ${
+                    canvasBg === opt.key ? 'border-amber-400 ring-1 ring-amber-400' : 'border-white/20'
+                  }`}
+                />
+              ))}
+            </div>
+          )}
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5">
-          {hasAnyTransform && (
+          {hasAnyEdits && (
             <button
               type="button"
-              onClick={resetAllTransforms}
+              onClick={resetAllEdits}
               className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-zinc-300 transition hover:bg-white/10"
-              title="Réinitialiser les transformations de tous les calques"
+              title="Réinitialiser transformations, opacité et modes de fusion de tous les calques"
             >
               <RotateCcw className="h-3.5 w-3.5" /> Tout réinitialiser
             </button>
@@ -714,6 +1035,26 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
           >
             <Package className="h-3.5 w-3.5" /> Calques ({layers.length})
           </button>
+          <button
+            type="button"
+            onClick={() => setIsFullscreen((v) => !v)}
+            title={isFullscreen ? 'Quitter le plein écran (Échap)' : 'Éditer en plein écran'}
+            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              isFullscreen
+                ? 'border-amber-400/50 bg-amber-400/20 text-amber-200 hover:bg-amber-400/30'
+                : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
+            }`}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 className="h-3.5 w-3.5" /> Quitter (Échap)
+              </>
+            ) : (
+              <>
+                <Maximize2 className="h-3.5 w-3.5" /> Plein écran
+              </>
+            )}
+          </button>
         </div>
       </div>
 
@@ -724,32 +1065,41 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
       )}
 
       {viewMode !== 'grid' ? (
-        <div className="grid grid-cols-1 gap-4 xl:grid-cols-[1fr_310px]">
+        <div
+          className={`grid grid-cols-1 gap-4 ${
+            isFullscreen
+              ? 'min-h-0 flex-1 lg:grid-cols-[1fr_330px]'
+              : 'xl:grid-cols-[1fr_310px]'
+          }`}
+        >
           {/* Interactive Composite / Transform Stage */}
-          <div className="flex flex-col gap-2">
+          <div className={`flex flex-col gap-2 ${isFullscreen ? 'min-h-0' : ''}`}>
             <div
-              className={`relative flex min-h-[380px] items-center justify-center overflow-hidden rounded-xl border border-white/10 p-6 select-none ${bgClass}`}
+              className={`relative flex items-center justify-center overflow-hidden rounded-xl border border-white/10 p-6 select-none ${bgClass} ${
+                isFullscreen ? 'min-h-0 flex-1' : 'min-h-[380px]'
+              }`}
             >
               <div
                 ref={stageRef}
                 onPointerDown={handleStagePointerDown}
                 style={{
                   aspectRatio: `${baseSize.w} / ${baseSize.h}`,
-                  maxWidth: `min(100%, calc(520px * ${baseSize.w} / ${baseSize.h}))`,
+                  maxWidth: stageMaxWidth,
                 }}
                 className={`relative w-full rounded-lg shadow-2xl ring-1 ring-white/15 ${
                   viewMode === 'edit' ? 'cursor-crosshair' : ''
                 }`}
               >
-                {/* Clipped layer viewport so exported bounds match preview 1:1 while handles stay unclipped */}
-                <div className="pointer-events-none absolute inset-0 overflow-hidden rounded-lg">
+                {/* Clipped & isolated layer viewport: matches 1:1 with canvas export (blend modes never bleed into UI backdrop) */}
+                <div className="pointer-events-none absolute inset-0 isolate overflow-hidden rounded-lg">
                   {layers.map((layer, idx) => {
                     const isShown = soloId ? layer.item.id === soloId : layer.visible;
-                    const { bbox, transform } = layer;
+                    const { bbox, transform, blendMode } = layer;
                     const cx = (bbox.x + bbox.w / 2) * 100;
                     const cy = (bbox.y + bbox.h / 2) * 100;
                     const sx = transform.flipX ? -transform.scale : transform.scale;
                     const sy = transform.flipY ? -transform.scale : transform.scale;
+                    const cssBlend = BLEND_MODE_MAP.get(blendMode)?.css || 'normal';
 
                     return (
                       <img
@@ -759,6 +1109,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
                         draggable={false}
                         style={{
                           opacity: isShown ? layer.opacity / 100 : 0,
+                          mixBlendMode: cssBlend,
                           zIndex: idx + 1,
                           transformOrigin: `${cx}% ${cy}%`,
                           transform: `translate(${transform.dx * 100}%, ${transform.dy * 100}%) rotate(${transform.rotation}deg) scale(${sx}, ${sy})`,
@@ -768,6 +1119,30 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
                     );
                   })}
                 </div>
+
+                {/* Live Magnetic Snap Guides */}
+                {viewMode === 'edit' &&
+                  (activeGuides.vertical.length > 0 || activeGuides.horizontal.length > 0) && (
+                    <div
+                      className="pointer-events-none absolute inset-0"
+                      style={{ zIndex: layers.length + 5 }}
+                    >
+                      {activeGuides.vertical.map((xNorm) => (
+                        <div
+                          key={`vg-${xNorm}`}
+                          style={{ left: `${xNorm * 100}%` }}
+                          className="absolute bottom-0 top-0 w-px bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.9)]"
+                        />
+                      ))}
+                      {activeGuides.horizontal.map((yNorm) => (
+                        <div
+                          key={`hg-${yNorm}`}
+                          style={{ top: `${yNorm * 100}%` }}
+                          className="absolute left-0 right-0 h-px bg-cyan-400 shadow-[0_0_6px_rgba(34,211,238,0.9)]"
+                        />
+                      ))}
+                    </div>
+                  )}
 
                 {/* Transform Gizmo Overlay (Bounding Box + Scale Corners + Rotate Handle) */}
                 {showSelectionBox && selectedLayer && (() => {
@@ -804,7 +1179,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
                           <button
                             type="button"
                             onPointerDown={(e) => startRotateDrag(e, selectedLayer)}
-                            title="Pivoter (maintenir Maj pour crans de 15°)"
+                            title="Pivoter (aimantation 45°/90°, Maj = crans 15°, Alt = libre)"
                             className="absolute left-1/2 top-[-34px] flex h-5 w-5 -translate-x-1/2 cursor-grab items-center justify-center rounded-full border-2 border-black bg-amber-400 text-black shadow-md active:cursor-grabbing"
                           >
                             <RotateCw className="h-2.5 w-2.5" />
@@ -837,7 +1212,8 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
             {viewMode === 'edit' && (
               <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-zinc-500">
                 <span>
-                  Cliquez un élément pour le sélectionner · Glissez pour déplacer · Coins pour redimensionner · Poignée haute pour pivoter
+                  Glissez pour déplacer · Coins pour redimensionner · Poignée haute pour pivoter ·{' '}
+                  <span className="text-cyan-400/90">Alt</span> ignore le magnétisme
                 </span>
                 <span className="font-mono text-[10px] text-zinc-400">
                   {baseSize.w} × {baseSize.h} px · Flèches (+Maj = 10px)
@@ -846,9 +1222,13 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
             )}
           </div>
 
-          {/* Right Panel: Selected Layer Transform Inspector + Layer Stack */}
-          <div className="flex flex-col gap-3 rounded-xl border border-white/10 bg-[#12141A] p-3">
-            {/* Transform Controls for Selected Layer */}
+          {/* Right Panel: Selected Layer Inspector + Layer Stack */}
+          <div
+            className={`flex flex-col gap-3 rounded-xl border border-white/10 bg-[#12141A] p-3 ${
+              isFullscreen ? 'min-h-0 overflow-y-auto' : ''
+            }`}
+          >
+            {/* Transform, Transparency & Blend Mode Controls for Selected Layer */}
             {viewMode === 'edit' && selectedLayer && (
               <div className="rounded-xl border border-amber-400/25 bg-[#171A23] p-3">
                 <div className="mb-2.5 flex items-center justify-between gap-2">
@@ -858,8 +1238,8 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
                     </div>
                     <div className="text-[10px] text-zinc-500">
                       {selectedLayer.locked
-                        ? 'Calque verrouillé (cliquez le cadenas pour éditer)'
-                        : 'Transformation active'}
+                        ? 'Position verrouillée (opacité & fusion actives)'
+                        : 'Transformation, transparence & fusion'}
                     </div>
                   </div>
                   <div className="flex items-center gap-1">
@@ -877,16 +1257,64 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
                     </button>
                     <button
                       type="button"
-                      disabled={selectedLayer.locked || !isTransformModified(selectedLayer.transform)}
-                      onClick={() => resetLayerTransform(selectedLayer.item.id)}
+                      disabled={!isLayerEdited(selectedLayer)}
+                      onClick={() => resetLayer(selectedLayer.item.id)}
                       className="rounded-md bg-white/5 p-1 text-zinc-400 transition hover:bg-white/10 hover:text-white disabled:opacity-30"
-                      title="Réinitialiser ce calque"
+                      title="Réinitialiser ce calque (position, échelle, rotation, opacité, fusion)"
                     >
                       <RotateCcw className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 </div>
 
+                {/* Blend Mode & Opacity (always editable even if position is locked) */}
+                <div className="mb-3 space-y-2 border-b border-white/10 pb-3">
+                  <div>
+                    <label className="mb-1 block text-[10px] text-zinc-400">Mode de fusion</label>
+                    <select
+                      value={selectedLayer.blendMode}
+                      onChange={(e) =>
+                        updateLayerBlendMode(
+                          selectedLayer.item.id,
+                          e.target.value as LayerBlendMode,
+                        )
+                      }
+                      className="w-full rounded-md border border-white/10 bg-[#0D0F14] px-2 py-1.5 text-xs text-zinc-100 focus:border-amber-400/50 focus:outline-none"
+                    >
+                      {LAYER_BLEND_MODES.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <div className="mb-1 flex items-center justify-between text-[10px] text-zinc-400">
+                      <span>Transparence / Opacité</span>
+                      <button
+                        type="button"
+                        onClick={() => updateOpacity(selectedLayer.item.id, 100)}
+                        className="font-mono text-sky-300 hover:underline"
+                        title="Remettre à 100%"
+                      >
+                        {selectedLayer.opacity}%
+                      </button>
+                    </div>
+                    <input
+                      type="range"
+                      min={0}
+                      max={100}
+                      value={selectedLayer.opacity}
+                      onChange={(e) =>
+                        updateOpacity(selectedLayer.item.id, Number(e.target.value))
+                      }
+                      className="w-full accent-sky-400"
+                    />
+                  </div>
+                </div>
+
+                {/* Geometric Transforms */}
                 <div className={`space-y-2.5 ${selectedLayer.locked ? 'pointer-events-none opacity-45' : ''}`}>
                   {/* Position X / Y (in native px) */}
                   <div className="grid grid-cols-2 gap-2">
@@ -1056,6 +1484,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
                   const effectiveVisible = soloId ? isSolo : layer.visible;
                   const isSelected = viewMode === 'edit' && selectedLayerId === layer.item.id;
                   const modified = isTransformModified(layer.transform);
+                  const blendInfo = BLEND_MODE_MAP.get(layer.blendMode);
 
                   return (
                     <div
@@ -1079,13 +1508,18 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
                           className="checkerboard-dark h-10 w-10 shrink-0 rounded border border-white/10 object-contain"
                         />
                         <div className="min-w-0 flex-1">
-                          <div className="flex items-center gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1">
                             <span className="truncate text-xs font-medium text-zinc-100">
                               {layer.item.label || `Calque ${idx}`}
                             </span>
                             {modified && (
                               <span className="shrink-0 rounded bg-amber-400/20 px-1 font-mono text-[9px] text-amber-300">
                                 Édité
+                              </span>
+                            )}
+                            {layer.blendMode !== 'source-over' && blendInfo && (
+                              <span className="shrink-0 rounded bg-violet-400/20 px-1 font-mono text-[9px] text-violet-200">
+                                {blendInfo.shortLabel}
                               </span>
                             )}
                           </div>
@@ -1192,7 +1626,11 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
           </div>
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
+        <div
+          className={`grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 ${
+            isFullscreen ? 'min-h-0 flex-1 overflow-y-auto' : ''
+          }`}
+        >
           {layers.map((layer, idx) => (
             <div
               key={layer.item.id}

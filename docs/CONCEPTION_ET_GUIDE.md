@@ -57,7 +57,7 @@ flowchart LR
 | --- | --- | --- | --- |
 | **Studio & Multi-Tours** | `CORE` | `previous_interaction_id`, jusqu'à 14 `image` en `input`, `tools: google_search` (`web_search`, `image_search`), `thinking_level`, `seed`, `system_instruction` | Chaînage stateful de tours, sélecteur de couleurs `#HEX` et polices, affichage des pensées (*Thinking*) et sources de grounding |
 | **Fond Transparent Alpha** | `RGBA` | `response_format.background: "transparent"`, `mime_type: "image/png"` | Prévisualisation sur 4 fonds commutables (damier sombre, damier clair, noir pur, blanc pur) |
-| **Décomposition Calques** | `LAYERS` | `thinking_level: "high"`, prompt structuré multi-calques RGBA | **Éditeur & Compositeur de calques** : vue Édition (déplacer, redimensionner, pivoter, miroir H/V, verrouillage, sélection par objet alpha) + vue Aperçu propre + vue Grille éclatée, visibilité, mode **Solo**, opacité, ordre Z, export PNG pleine résolution, enregistrement direct dans la galerie (`POST /api/save-composite`) et téléchargement groupé |
+| **Décomposition Calques** | `LAYERS` | `thinking_level: "high"`, prompt structuré multi-calques RGBA | **Éditeur & Compositeur de calques** ([guide complet](./EDITEUR_CALQUES.md)) : mode **Plein écran**, **magnétisme** + lignes guides, **16 modes de fusion** + opacité 1:1, déplacer/redimensionner/pivoter/miroir/verrouillage, sélection par objet alpha, Aperçu propre, Grille éclatée, mode **Solo**, ordre Z, export PNG pleine résolution et enregistrement galerie (`POST /api/save-composite`) |
 | **SVG Multicouches** | `VECTOR` | `generation_config.image_config.task: "svg_layering"` (monotour) | **Éditeur SVG Live** : détection automatique des `<text>` éditables en direct, affichage/masquage des groupes `<g>`, éditeur de code XML brut, bascule aperçu PNG, export `.svg` modifié |
 | **Masque Binaire** | `MASK` | `annotations: [{ type: "image_metadata", reference_type: "base_image" \| "mask" }]` | **Canvas de peinture** à la résolution native (pinceau, gomme, taille, inversion, annulation) + comparateur Avant/Après |
 | **Upscale 2K / 4K / 8K** | `8K` | `generation_config.image_config.task: "upscale"`, `image_size: "2K" \| "4K" \| "8K"` | Comparateur **Avant / Après** à rideau avec lecture automatique des dimensions exactes en pixels (avant → après) |
@@ -114,7 +114,7 @@ flowchart LR
 #### C. Décomposer une image en calques exploitables
 1. Depuis une image existante, cliquez sur **Décomposer** (ou importez une image dans l'onglet **Calques**).
 2. Ajustez si besoin la liste des calques voulus dans le prompt, puis lancez.
-3. Utilisez la vue **Édition** pour déplacer, redimensionner (poignées d'angle / échelle), pivoter (poignée haute / degrés), retourner (miroir H/V) ou verrouiller chaque calque, et la **Pile de calques** à droite pour la visibilité, le mode **Solo**, l'opacité et l'ordre Z.
+3. Utilisez la vue **Édition** (et le bouton **Plein écran** pour travailler en grand format) pour déplacer avec **magnétisme**, redimensionner, pivoter, retourner (miroir H/V), verrouiller, ou ajuster la **transparence** et le **mode de fusion** de chaque calque (voir le [guide complet de l'Éditeur de Calques](./EDITEUR_CALQUES.md)).
 4. Cliquez sur **Exporter PNG** pour télécharger la composition modifiée à pleine résolution, ou sur **Enregistrer** pour la sauvegarder directement dans `outputs/` et la Galerie.
 
 #### D. Générer et éditer un SVG vectoriel en direct
@@ -196,7 +196,7 @@ La réponse contient :
 - `src/App.tsx` — État global du studio, 7 modes, barre supérieure, panneau paramètres, pipelines croisés, galerie.
 - `src/data/presets.ts` — Métadonnées des modes, presets de prompts, ratios supportés, nuanciers et polices.
 - `src/components/MaskCanvas.tsx` — Peinture de masque et export PNG binaire (`#FFFFFF` / `#000000`) aligné à la résolution naturelle.
-- `src/components/LayerCompositor.tsx` — Éditeur & compositeur de calques RGBA (détection de boîte englobante alpha, déplacer/redimensionner/pivoter/miroir/verrouillage, mode Solo, opacité, ordre Z, export composite pleine résolution et enregistrement galerie).
+- `src/components/LayerCompositor.tsx` — Éditeur & compositeur de calques RGBA (détection de boîte englobante alpha, magnétisme + lignes guides, 16 modes de fusion 1:1 `mix-blend-mode`/`globalCompositeOperation`, mode plein écran, déplacer/redimensionner/pivoter/miroir/verrouillage, Solo, opacité, ordre Z, export composite pleine résolution et enregistrement galerie).
 - `src/components/SvgLiveEditor.tsx` — Parsing DOM XML du SVG (`<text>`, `<g>`), édition live et sérialisation.
 - `src/components/CompareSlider.tsx` — Comparateur rideau Avant/Après + mode superposition + lecture des dimensions pixels.
 - `src/components/ApiInspectorModal.tsx` — Inspecteur JSON & générateurs de code (cURL / TypeScript / Python).

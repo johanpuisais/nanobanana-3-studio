@@ -16,7 +16,8 @@ Ce fichier décrit l'architecture, les contrats API et les invariants techniques
 | `src/App.tsx` | Orchestrateur UI des 7 modes, multi-tours, paramètres, pipelines croisés, galerie persistante |
 | `src/data/presets.ts` | Définition des 7 modes (`STUDIO_MODES`), presets (`MODE_PRESETS`), `ASPECT_RATIOS` |
 | `src/components/MaskCanvas.tsx` | Canvas masque binaire noir/blanc à la résolution naturelle de l'image |
-| `src/components/LayerCompositor.tsx` | Éditeur & compositeur RGBA multicouches (déplacer, redimensionner, pivoter, miroir, verrouillage, Solo, opacité, ordre Z, export PNG & sauvegarde galerie) |
+| `src/components/LayerCompositor.tsx` | Éditeur & compositeur RGBA multicouches (plein écran, magnétisme + guides, 16 modes de fusion, déplacer, redimensionner, pivoter, miroir, verrouillage, Solo, opacité, ordre Z, export PNG & sauvegarde galerie) |
+| `docs/EDITEUR_CALQUES.md` | Documentation complète dédiée à l'éditeur de calques (transformations, magnétisme, modes de fusion, plein écran, raccourcis) |
 | `src/components/SvgLiveEditor.tsx` | Éditeur live des nœuds `<text>` et groupes `<g>` des SVG générés |
 | `src/components/CompareSlider.tsx` | Comparateur Avant/Après à rideau + mode superposition + dimensions pixels |
 | `src/components/ApiInspectorModal.tsx` | Inspecteur JSON et générateurs cURL / TypeScript / Python |

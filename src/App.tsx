@@ -851,6 +851,8 @@ export default function App() {
             <LayerCompositor
               items={selectedTurn.media}
               bgClass={bgClass}
+              canvasBg={canvasBg}
+              onCanvasBgChange={setCanvasBg}
               sourceTurnId={selectedTurn.id}
               sourcePrompt={selectedTurn.prompt}
               onCompositeSaved={(savedResp) => {

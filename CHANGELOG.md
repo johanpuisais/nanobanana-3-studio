@@ -2,6 +2,24 @@
 
 Toutes les modifications notables de **Nano Banana 3 Studio** sont consignées dans ce fichier.
 
+## [1.2.0] - 2026-12-10
+
+### Ajouts de fonctionnalités
+- **Bouton Magnétisme (*Snapping*) & lignes guides** dans l'éditeur de calques (`LayerCompositor`) :
+  - Aimantation automatique sur les bords et centres H/V du canvas ainsi que sur les bords et centres des autres calques visibles (en tenant compte de la rotation et de l'échelle), avec **lignes guides cyan** en temps réel.
+  - Aimantation angulaire douce (`±4°`) sur `0°`, `±45°`, `±90°`, `±135°`, `180°` lors de la rotation et retour aimanté à `100 %` lors du redimensionnement.
+  - Maintien de la touche `Alt` pour désactiver temporairement le magnétisme pendant un geste.
+- **Transparence & 16 Modes de fusion (*Blend Modes*)** :
+  - Sélecteur de mode de fusion (`Normal`, `Produit`, `Superposition`, `Incrustation`, `Obscurcir`, `Éclaircir`, `Dodge`, `Burn`, `Lumière tamisée`, `Lumière crue`, `Différence`, `Exclusion`, `Teinte`, `Saturation`, `Couleur`, `Luminosité`) et curseur d'opacité accessibles directement dans l'inspecteur du calque sélectionné (y compris sur les calques verrouillés en position), avec badge du mode actif dans la pile de calques.
+  - Rendu **1:1 garanti** entre l'aperçu (`mix-blend-mode` + conteneur `isolate` sans fuite sur le damier UI) et l'export PNG / sauvegarde galerie (`ctx.globalCompositeOperation`).
+- **Mode Plein écran de l'éditeur de calques** :
+  - Bouton **Plein écran** (et raccourci `Échap` pour quitter) ouvrant l'éditeur sur 100 % du viewport avec un canvas agrandi (`calc(100vh - 155px)`), le sélecteur d'arrière-plan (damier sombre/clair, noir, blanc) dans la barre supérieure et la pile de calques dédiée sur le côté.
+- **Documentation dédiée & nouvelles captures** :
+  - Ajout du guide complet [`docs/EDITEUR_CALQUES.md`](./docs/EDITEUR_CALQUES.md) (modes, transformations, magnétisme, tableau des 16 modes de fusion, plein écran, export et raccourcis clavier).
+  - Ajout de la capture plein écran [`docs/screenshots/editeur-calques-plein-ecran.png`](./docs/screenshots/editeur-calques-plein-ecran.png) et actualisation de `editeur-calques.png` et `README.md`.
+
+---
+
 ## [1.1.0] - 2026-12-10
 
 ### Ajouts de fonctionnalités
