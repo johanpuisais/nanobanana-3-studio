@@ -2,6 +2,27 @@
 
 Toutes les modifications notables de **Nano Banana 3 Studio** sont consignées dans ce fichier.
 
+## [1.3.0] - 2026-12-10
+
+### Ajouts de fonctionnalités
+- **Export `.PSD` multicouche non fusionné (compatible Adobe Photoshop & Affinity Photo)** :
+  - Nouveau module [`src/utils/psdExport.ts`](./src/utils/psdExport.ts) basé sur `ag-psd` (chargé à la demande par `import()` dynamique pour ne pas alourdir le démarrage).
+  - Conserve chaque calque séparément (non fusionné) avec son nom, canal alpha RGBA, ordre Z, visibilité (y compris calques masqués), verrouillage de position, **opacité (`0–100 %`)**, **les 16 modes de fusion**, position/transformations avec recadrage automatique des marges transparentes (`trimImageData: true`), ainsi qu'un aperçu composite et une miniature embarquée.
+- **Nommage éditable des projets (exports & sauvegarde)** :
+  - Champ de nom de projet éditable directement dans la barre de résultat (et en mode Plein écran de l'éditeur de calques), persisté dans `metadata.json` via `PATCH /api/history/:id` et affiché en titre dans la **Galerie**.
+  - Réutilisé automatiquement pour nommer tous les exports (`.png`, `.psd`, calques séparés, `.svg`, images Studio/Upscale/Masque) ainsi que les composites enregistrés via `POST /api/save-composite`.
+- **Mise à jour sécurisée 1-clic sans perte de travaux** :
+  - Ajout des scripts **`update.bat`** (Windows) et **`update.command`** (macOS/Linux) effectuant `git pull --ff-only`, `npm install` et `npm run build` tout en préservant `outputs/`, `.env` et `runtime/`.
+  - Ajout d'une section dédiée dans `README.md` couvrant les mises à jour via Git et via archives ZIP de Release.
+
+### Améliorations UX
+- **Barre d'outils de l'Éditeur de calques sur une seule ligne** :
+  - Regroupement des exports dans un menu déroulant unique **`Exporter ▾`** (*Exporter PNG*, *Exporter .PSD (non fusionné)*, *Tous les calques PNG*) avec aperçu en direct du nom de fichier.
+  - Libellés compacts (`Édition · Aperçu · Grille`) et boutons-icônes (Aimant, Réinitialiser, Plein écran) éliminant le passage sur deux lignes.
+- Actualisation des captures (`editeur-calques.png` et `editeur-calques-plein-ecran.png`) et de [`docs/EDITEUR_CALQUES.md`](./docs/EDITEUR_CALQUES.md).
+
+---
+
 ## [1.2.0] - 2026-12-10
 
 ### Ajouts de fonctionnalités

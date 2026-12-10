@@ -20,6 +20,7 @@ import {
   Maximize2,
   Paintbrush,
   Palette,
+  Pencil,
   Plus,
   ScanEye,
   Search,
@@ -62,6 +63,7 @@ import {
   mediaToDataUrl,
   optimizeReferenceImage,
   responseToHistoryTurn,
+  slugifyFilename,
   type HistoryTurn,
 } from './utils/studio';
 import { MaskCanvas } from './components/MaskCanvas';
@@ -285,6 +287,7 @@ export default function App() {
   const [inspectorOpen, setInspectorOpen] = useState(false);
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(true);
   const [selectedHex, setSelectedHex] = useState('#F5C542');
+  const [projectNameDraft, setProjectNameDraft] = useState('');
 
   useEffect(() => {
     localStorage.setItem('nb3_api_key', apiKey);
@@ -345,6 +348,26 @@ export default function App() {
     () => history.find((t) => t.id === selectedTurnId) || history[0] || null,
     [history, selectedTurnId],
   );
+
+  useEffect(() => {
+    setProjectNameDraft(selectedTurn?.title || '');
+  }, [selectedTurn?.id, selectedTurn?.title]);
+
+  const handleRenameTurn = async (turnId: string, nextTitleRaw: string) => {
+    const nextTitle = nextTitleRaw.trim().slice(0, 120);
+    setHistory((prev) =>
+      prev.map((t) => (t.id === turnId ? { ...t, title: nextTitle || undefined } : t)),
+    );
+    try {
+      await fetch(`/api/history/${encodeURIComponent(turnId)}`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ title: nextTitle }),
+      });
+    } catch {
+      // ignore offline error
+    }
+  };
 
   const activeModeDef = useMemo(
     () => STUDIO_MODES.find((m) => m.id === mode)!,
@@ -755,25 +778,46 @@ export default function App() {
         )}
 
         {/* Result Header Toolbar */}
-        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#12141B] px-4 py-2.5">
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <span className="rounded-md bg-amber-400/15 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-300">
+        <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-white/10 bg-[#12141B] px-3.5 py-2">
+          <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2 text-xs">
+            <span className="shrink-0 rounded-md bg-amber-400/15 px-2 py-0.5 font-mono text-[11px] font-medium text-amber-300">
               {selectedTurn.mode.toUpperCase()}
             </span>
-            <span className="font-mono text-[11px] text-zinc-400">
+            <div
+              className="flex min-w-[140px] max-w-[260px] flex-1 items-center gap-1.5 rounded-lg border border-white/10 bg-[#0D0F14] px-2 py-1 focus-within:border-amber-400/50"
+              title="Nom du projet utilisé pour les exports (PNG, .PSD, SVG) et l'enregistrement"
+            >
+              <Pencil className="h-3 w-3 shrink-0 text-zinc-500" />
+              <input
+                type="text"
+                value={projectNameDraft}
+                onChange={(e) => setProjectNameDraft(e.target.value)}
+                onBlur={() => {
+                  if (projectNameDraft.trim() !== (selectedTurn.title || '').trim()) {
+                    handleRenameTurn(selectedTurn.id, projectNameDraft);
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                  } else if (e.key === 'Escape') {
+                    setProjectNameDraft(selectedTurn.title || '');
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder="Nommer ce projet…"
+                className="w-full min-w-0 bg-transparent text-xs font-medium text-zinc-100 placeholder-zinc-500 focus:outline-none"
+              />
+            </div>
+            <span className="shrink-0 font-mono text-[11px] text-zinc-400">
               {(selectedTurn.durationMs / 1000).toFixed(2)}s
             </span>
             {selectedTurn.executedInBackground && (
               <span
-                className="rounded bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
+                className="shrink-0 rounded bg-emerald-400/15 px-1.5 py-0.5 font-mono text-[10px] text-emerald-300"
                 title="Exécuté via background: true + polling"
               >
                 ASYNC
-              </span>
-            )}
-            {selectedTurn.interactionId && (
-              <span className="hidden font-mono text-[11px] text-zinc-500 sm:inline">
-                ID: {selectedTurn.interactionId.slice(0, 20)}…
               </span>
             )}
           </div>
@@ -846,13 +890,20 @@ export default function App() {
               l’Inspecteur API.
             </div>
           ) : svgMedia ? (
-            <SvgLiveEditor svgItem={svgMedia} pngPreview={pngMedia} bgClass={bgClass} />
+            <SvgLiveEditor
+              svgItem={svgMedia}
+              pngPreview={pngMedia}
+              bgClass={bgClass}
+              projectName={selectedTurn.title}
+            />
           ) : selectedTurn.mode === 'layers' || selectedTurn.media.length > 1 ? (
             <LayerCompositor
               items={selectedTurn.media}
               bgClass={bgClass}
               canvasBg={canvasBg}
               onCanvasBgChange={setCanvasBg}
+              projectName={selectedTurn.title}
+              onProjectNameChange={(name) => handleRenameTurn(selectedTurn.id, name)}
               sourceTurnId={selectedTurn.id}
               sourcePrompt={selectedTurn.prompt}
               onCompositeSaved={(savedResp) => {
@@ -890,7 +941,7 @@ export default function App() {
                     onClick={() =>
                       downloadDataUrl(
                         mediaToDataUrl(firstMedia),
-                        `nano-banana-3-${selectedTurn.mode}.${firstMedia.mimeType === 'image/jpeg' ? 'jpg' : 'png'}`,
+                        `${slugifyFilename(selectedTurn.title, `nano-banana-3-${selectedTurn.mode}`)}.${firstMedia.mimeType === 'image/jpeg' ? 'jpg' : 'png'}`,
                       )
                     }
                     className="flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-black hover:bg-amber-300"
@@ -960,7 +1011,7 @@ export default function App() {
                       onClick={() =>
                         downloadDataUrl(
                           mediaToDataUrl(firstMedia),
-                          `nano-banana-3-${selectedTurn.id}.${firstMedia.mimeType === 'image/jpeg' ? 'jpg' : 'png'}`,
+                          `${slugifyFilename(selectedTurn.title, `nano-banana-3-${selectedTurn.id}`)}.${firstMedia.mimeType === 'image/jpeg' ? 'jpg' : 'png'}`,
                         )
                       }
                       className="flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-black hover:bg-amber-300"
@@ -1745,6 +1796,11 @@ export default function App() {
                           >
                             <Trash2 className="h-3 w-3" />
                           </span>
+                        </div>
+                      )}
+                      {turn.title && (
+                        <div className="truncate text-xs font-semibold text-amber-200">
+                          {turn.title}
                         </div>
                       )}
                       <div className="line-clamp-2 text-[11px] leading-snug text-zinc-300">

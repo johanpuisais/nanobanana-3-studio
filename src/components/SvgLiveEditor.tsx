@@ -1,12 +1,13 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Code2, Copy, Check, Download, Eye, EyeOff, Image as ImageIcon, Type, Layers } from 'lucide-react';
 import type { GeneratedMediaItem } from '../../shared/types';
-import { downloadDataUrl, downloadTextFile, mediaToDataUrl } from '../utils/studio';
+import { downloadDataUrl, downloadTextFile, mediaToDataUrl, slugifyFilename } from '../utils/studio';
 
 interface SvgLiveEditorProps {
   svgItem: GeneratedMediaItem;
   pngPreview?: GeneratedMediaItem;
   bgClass: string;
+  projectName?: string;
 }
 
 interface ParsedTextNode {
@@ -20,7 +21,13 @@ interface ParsedGroupNode {
   hidden: boolean;
 }
 
-export const SvgLiveEditor: React.FC<SvgLiveEditorProps> = ({ svgItem, pngPreview, bgClass }) => {
+export const SvgLiveEditor: React.FC<SvgLiveEditorProps> = ({
+  svgItem,
+  pngPreview,
+  bgClass,
+  projectName,
+}) => {
+  const baseSlug = slugifyFilename(projectName, 'nano-banana-3-layered');
   const [svgCode, setSvgCode] = useState(svgItem.svgText || '');
   const [tab, setTab] = useState<'vector' | 'preview' | 'code'>('vector');
   const [copied, setCopied] = useState(false);
@@ -161,7 +168,7 @@ export const SvgLiveEditor: React.FC<SvgLiveEditorProps> = ({ svgItem, pngPrevie
           </button>
           <button
             type="button"
-            onClick={() => downloadTextFile(svgCode, 'nano-banana-3-layered.svg', 'image/svg+xml')}
+            onClick={() => downloadTextFile(svgCode, `${baseSlug}.svg`, 'image/svg+xml')}
             className="flex items-center gap-1.5 rounded-lg bg-violet-500/20 px-3 py-1.5 text-xs font-medium text-violet-200 ring-1 ring-violet-400/30 hover:bg-violet-500/30"
           >
             <Download className="h-3.5 w-3.5" /> Télécharger .SVG
@@ -170,7 +177,10 @@ export const SvgLiveEditor: React.FC<SvgLiveEditorProps> = ({ svgItem, pngPrevie
             <button
               type="button"
               onClick={() =>
-                downloadDataUrl(mediaToDataUrl(pngPreview), 'nano-banana-3-svg-preview.png')
+                downloadDataUrl(
+                  mediaToDataUrl(pngPreview),
+                  `${slugifyFilename(projectName, 'nano-banana-3-svg')}-apercu.png`,
+                )
               }
               className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-zinc-300 hover:bg-white/10"
             >

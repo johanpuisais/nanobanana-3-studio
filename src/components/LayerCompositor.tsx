@@ -3,6 +3,7 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  ChevronDown,
   Download,
   Eye,
   EyeOff,
@@ -17,6 +18,7 @@ import {
   Minimize2,
   Move,
   Package,
+  Pencil,
   RotateCcw,
   RotateCw,
   Save,
@@ -24,7 +26,12 @@ import {
   Unlock,
 } from 'lucide-react';
 import type { GeneratedMediaItem, StudioResponsePayload } from '../../shared/types';
-import { downloadDataUrl, formatMediaSize, mediaToDataUrl } from '../utils/studio';
+import {
+  downloadDataUrl,
+  formatMediaSize,
+  mediaToDataUrl,
+  slugifyFilename,
+} from '../utils/studio';
 
 type CanvasBgKey = 'checker-dark' | 'checker-light' | 'black' | 'white';
 
@@ -130,6 +137,8 @@ interface LayerCompositorProps {
   bgClass: string;
   canvasBg?: CanvasBgKey;
   onCanvasBgChange?: (bg: CanvasBgKey) => void;
+  projectName?: string;
+  onProjectNameChange?: (name: string) => void;
   sourceTurnId?: string;
   sourcePrompt?: string;
   onCompositeSaved?: (savedTurn: StudioResponsePayload) => void;
@@ -313,6 +322,8 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
   bgClass,
   canvasBg,
   onCanvasBgChange,
+  projectName,
+  onProjectNameChange,
   sourceTurnId,
   sourcePrompt,
   onCompositeSaved,
@@ -325,14 +336,40 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
   const [snapEnabled, setSnapEnabled] = useState(true);
   const [activeGuides, setActiveGuides] = useState<SnapGuides>({ vertical: [], horizontal: [] });
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [exportMenuOpen, setExportMenuOpen] = useState(false);
+  const [fsNameDraft, setFsNameDraft] = useState(projectName || '');
   const [isSaving, setIsSaving] = useState(false);
+  const [isExportingPsd, setIsExportingPsd] = useState(false);
   const [saveFeedback, setSaveFeedback] = useState<string | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
 
   const stageRef = useRef<HTMLDivElement>(null);
+  const exportMenuRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<DragSession | null>(null);
   const snapEnabledRef = useRef(snapEnabled);
   const baseSizeRef = useRef(baseSize);
+
+  useEffect(() => {
+    setFsNameDraft(projectName || '');
+  }, [projectName]);
+
+  useEffect(() => {
+    if (!exportMenuOpen) return;
+    const onDocDown = (e: MouseEvent) => {
+      if (exportMenuRef.current && !exportMenuRef.current.contains(e.target as Node)) {
+        setExportMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setExportMenuOpen(false);
+    };
+    document.addEventListener('mousedown', onDocDown);
+    window.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onDocDown);
+      window.removeEventListener('keydown', onKey);
+    };
+  }, [exportMenuOpen]);
 
   useEffect(() => {
     snapEnabledRef.current = snapEnabled;
@@ -852,13 +889,50 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
     return canvas.toDataURL('image/png');
   };
 
+  const hasCustomName = Boolean(projectName?.trim());
+  const exportBaseSlug = slugifyFilename(projectName, 'nano-banana-3');
+
   const exportCompositePng = async () => {
+    setExportMenuOpen(false);
     const dataUrl = await renderCompositeDataUrl();
     if (!dataUrl) return;
-    downloadDataUrl(
-      dataUrl,
-      hasAnyEdits ? 'nano-banana-3-composite-edite.png' : 'nano-banana-3-composite.png',
-    );
+    const filename = hasCustomName
+      ? `${exportBaseSlug}.png`
+      : hasAnyEdits
+        ? 'nano-banana-3-composite-edite.png'
+        : 'nano-banana-3-composite.png';
+    downloadDataUrl(dataUrl, filename);
+  };
+
+  const exportMultiLayerPsd = async () => {
+    if (layers.length === 0) return;
+    setExportMenuOpen(false);
+    setIsExportingPsd(true);
+    setSaveError(null);
+    try {
+      const { buildMultiLayerPsdBuffer, downloadPsdBuffer } = await import('../utils/psdExport');
+      const psdLayers = layers.map((layer, idx) => ({
+        name: layer.item.label || `Calque ${idx}`,
+        src: mediaToDataUrl(layer.item),
+        visible: soloId ? layer.item.id === soloId : layer.visible,
+        opacity: layer.opacity,
+        blendMode: layer.blendMode,
+        locked: layer.locked,
+        bbox: layer.bbox,
+        transform: layer.transform,
+      }));
+      const buffer = await buildMultiLayerPsdBuffer(psdLayers, baseSize.w, baseSize.h);
+      const filename = hasCustomName
+        ? `${exportBaseSlug}.psd`
+        : hasAnyEdits
+          ? 'nano-banana-3-calques-edites.psd'
+          : 'nano-banana-3-calques.psd';
+      downloadPsdBuffer(buffer, filename);
+    } catch (err) {
+      setSaveError(err instanceof Error ? err.message : "Erreur lors de l'export PSD");
+    } finally {
+      setIsExportingPsd(false);
+    }
   };
 
   const saveCompositeToGallery = async () => {
@@ -869,17 +943,19 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
       const dataUrl = await renderCompositeDataUrl();
       if (!dataUrl) throw new Error('Aucun calque visible à enregistrer.');
 
+      const cleanTitle = projectName?.trim() || undefined;
       const res = await fetch('/api/save-composite', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           data: dataUrl,
           mimeType: 'image/png',
+          title: cleanTitle,
           sourceTurnId,
           prompt: sourcePrompt
             ? `[Édition Calques] ${sourcePrompt}`
             : 'Composition éditée depuis les calques',
-          label: 'Composite Édité',
+          label: cleanTitle || 'Composite Édité',
         }),
       });
       const json = await res.json();
@@ -887,7 +963,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
         throw new Error(json.error || `Erreur HTTP ${res.status}`);
       }
       onCompositeSaved?.(json as StudioResponsePayload);
-      setSaveFeedback('Enregistré dans outputs/ & Galerie !');
+      setSaveFeedback('Enregistré !');
       setTimeout(() => setSaveFeedback(null), 3500);
     } catch (err) {
       setSaveError(err instanceof Error ? err.message : 'Erreur lors de la sauvegarde');
@@ -897,9 +973,13 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
   };
 
   const downloadAllLayers = () => {
+    setExportMenuOpen(false);
     layers.forEach((layer, idx) => {
       setTimeout(() => {
-        downloadDataUrl(mediaToDataUrl(layer.item), `nano-banana-3-layer-${idx}.png`);
+        downloadDataUrl(
+          mediaToDataUrl(layer.item),
+          `${exportBaseSlug}-calque-${idx}.png`,
+        );
       }, idx * 220);
     });
   };
@@ -921,42 +1001,45 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
           : 'flex flex-col gap-4'
       }
     >
-      {/* Top Toolbar */}
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#13151B] p-1">
+      {/* Single-Row Compact Top Toolbar */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex min-w-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-0.5 rounded-lg border border-white/10 bg-[#13151B] p-0.5">
             <button
               type="button"
               onClick={() => setViewMode('edit')}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              title={`Mode Édition (${layers.length} calques)`}
+              className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
                 viewMode === 'edit'
                   ? 'bg-amber-400/20 text-amber-300'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <Move className="h-3.5 w-3.5" /> Édition ({layers.length})
+              <Move className="h-3.5 w-3.5" /> Édition
             </button>
             <button
               type="button"
               onClick={() => setViewMode('composite')}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              title="Aperçu propre sans poignées"
+              className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
                 viewMode === 'composite'
                   ? 'bg-sky-500/20 text-sky-300'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <Layers className="h-3.5 w-3.5" /> Aperçu propre
+              <Layers className="h-3.5 w-3.5" /> Aperçu
             </button>
             <button
               type="button"
               onClick={() => setViewMode('grid')}
-              className={`flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition ${
+              title="Voir chaque calque séparément"
+              className={`flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition ${
                 viewMode === 'grid'
                   ? 'bg-sky-500/20 text-sky-300'
                   : 'text-zinc-400 hover:text-zinc-200'
               }`}
             >
-              <Grid2x2 className="h-3.5 w-3.5" /> Calques séparés
+              <Grid2x2 className="h-3.5 w-3.5" /> Grille
             </button>
           </div>
 
@@ -964,51 +1047,78 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
             <button
               type="button"
               onClick={() => setSnapEnabled((v) => !v)}
-              title="Magnétisme : aimante sur les bords, centres et autres calques (maintenir Alt pour ignorer temporairement)"
-              className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+              title={
+                snapEnabled
+                  ? 'Magnétisme activé (cliquer pour désactiver · maintenir Alt ignore temporairement)'
+                  : 'Magnétisme désactivé (cliquer pour activer)'
+              }
+              className={`flex shrink-0 items-center justify-center rounded-lg border p-1.5 transition ${
                 snapEnabled
                   ? 'border-cyan-400/40 bg-cyan-400/15 text-cyan-200'
                   : 'border-white/10 bg-[#13151B] text-zinc-400 hover:text-zinc-200'
               }`}
             >
               <Magnet className="h-3.5 w-3.5" />
-              Magnétisme {snapEnabled ? 'ON' : 'OFF'}
             </button>
           )}
 
           {isFullscreen && onCanvasBgChange && (
-            <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-[#13151B] p-1">
+            <div className="flex shrink-0 items-center gap-1 rounded-lg border border-white/10 bg-[#13151B] p-1">
               {FULLSCREEN_BG_OPTIONS.map((opt) => (
                 <button
                   key={opt.key}
                   type="button"
                   title={opt.label}
                   onClick={() => onCanvasBgChange(opt.key)}
-                  className={`h-5 w-5 rounded border transition ${opt.cls} ${
+                  className={`h-4 w-4 rounded border transition ${opt.cls} ${
                     canvasBg === opt.key ? 'border-amber-400 ring-1 ring-amber-400' : 'border-white/20'
                   }`}
                 />
               ))}
             </div>
           )}
+
+          {isFullscreen && onProjectNameChange && (
+            <div className="ml-1 flex min-w-0 items-center gap-1.5 rounded-lg border border-white/10 bg-[#13151B] px-2 py-1">
+              <Pencil className="h-3 w-3 shrink-0 text-zinc-500" />
+              <input
+                type="text"
+                value={fsNameDraft}
+                onChange={(e) => setFsNameDraft(e.target.value)}
+                onBlur={() => {
+                  if (fsNameDraft.trim() !== (projectName || '').trim()) {
+                    onProjectNameChange(fsNameDraft.trim());
+                  }
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.currentTarget.blur();
+                  }
+                }}
+                placeholder="Nom du projet…"
+                className="w-44 bg-transparent text-xs text-zinc-100 placeholder-zinc-500 focus:outline-none sm:w-56"
+              />
+            </div>
+          )}
         </div>
 
-        <div className="flex flex-wrap items-center gap-1.5">
+        <div className="flex shrink-0 items-center gap-1.5">
           {hasAnyEdits && (
             <button
               type="button"
               onClick={resetAllEdits}
-              className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 px-2.5 py-1.5 text-xs text-zinc-300 transition hover:bg-white/10"
-              title="Réinitialiser transformations, opacité et modes de fusion de tous les calques"
+              className="flex items-center justify-center rounded-lg border border-white/10 bg-white/5 p-1.5 text-zinc-300 transition hover:bg-white/10 hover:text-white"
+              title="Tout réinitialiser (transformations, opacité et modes de fusion)"
             >
-              <RotateCcw className="h-3.5 w-3.5" /> Tout réinitialiser
+              <RotateCcw className="h-3.5 w-3.5" />
             </button>
           )}
+
           <button
             type="button"
             disabled={isSaving}
             onClick={saveCompositeToGallery}
-            className="flex items-center gap-1.5 rounded-lg bg-amber-400 px-3 py-1.5 text-xs font-semibold text-black transition hover:bg-amber-300 disabled:opacity-50"
+            className="flex items-center gap-1.5 rounded-lg bg-amber-400 px-2.5 py-1.5 text-xs font-semibold text-black transition hover:bg-amber-300 disabled:opacity-50"
             title="Enregistrer le résultat modifié dans outputs/ et la Galerie"
           >
             {isSaving ? (
@@ -1018,41 +1128,94 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
             ) : (
               <Save className="h-3.5 w-3.5" />
             )}
-            {saveFeedback ? 'Enregistré !' : 'Enregistrer'}
+            {saveFeedback ? 'Enregistré' : 'Enregistrer'}
           </button>
-          <button
-            type="button"
-            onClick={exportCompositePng}
-            className="flex items-center gap-1.5 rounded-lg border border-white/10 bg-white/5 px-3 py-1.5 text-xs font-medium text-zinc-200 transition hover:bg-white/10"
-          >
-            <Download className="h-3.5 w-3.5" /> Exporter PNG
-          </button>
-          <button
-            type="button"
-            onClick={downloadAllLayers}
-            className="flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-2.5 py-1.5 text-xs font-medium text-sky-200 ring-1 ring-sky-400/30 transition hover:bg-sky-500/30"
-            title="Télécharger chaque calque séparément"
-          >
-            <Package className="h-3.5 w-3.5" /> Calques ({layers.length})
-          </button>
+
+          {/* Unified Export Dropdown (PNG / .PSD / All PNG layers) */}
+          <div ref={exportMenuRef} className="relative">
+            <button
+              type="button"
+              disabled={isExportingPsd}
+              onClick={() => setExportMenuOpen((v) => !v)}
+              className="flex items-center gap-1 rounded-lg border border-white/15 bg-white/5 px-2.5 py-1.5 text-xs font-medium text-zinc-100 transition hover:bg-white/10 disabled:opacity-50"
+              title="Exporter en PNG, .PSD (Photoshop / Affinity Photo) ou calques séparés"
+            >
+              {isExportingPsd ? (
+                <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-300" />
+              ) : (
+                <Download className="h-3.5 w-3.5 text-amber-300" />
+              )}
+              <span>{isExportingPsd ? 'Export .PSD…' : 'Exporter'}</span>
+              <ChevronDown className="h-3 w-3 text-zinc-400" />
+            </button>
+
+            {exportMenuOpen && (
+              <div className="absolute right-0 top-full z-40 mt-1.5 w-64 overflow-hidden rounded-xl border border-white/15 bg-[#151822] p-1 shadow-2xl">
+                <button
+                  type="button"
+                  onClick={exportCompositePng}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-white/10"
+                >
+                  <Download className="mt-0.5 h-3.5 w-3.5 shrink-0 text-amber-300" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-zinc-100">Exporter PNG</div>
+                    <div className="truncate font-mono text-[10px] text-zinc-400">
+                      {hasCustomName ? `${exportBaseSlug}.png` : 'Composite fusionné'}
+                    </div>
+                  </div>
+                </button>
+                <button
+                  type="button"
+                  onClick={exportMultiLayerPsd}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-violet-500/15"
+                >
+                  <Layers className="mt-0.5 h-3.5 w-3.5 shrink-0 text-violet-300" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-violet-200">
+                      Exporter .PSD <span className="text-[10px] font-normal text-violet-300/80">(non fusionné)</span>
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-zinc-400">
+                      Photoshop & Affinity · {exportBaseSlug}.psd
+                    </div>
+                  </div>
+                </button>
+                <div className="my-1 border-t border-white/10" />
+                <button
+                  type="button"
+                  onClick={downloadAllLayers}
+                  className="flex w-full items-start gap-2.5 rounded-lg px-2.5 py-2 text-left transition hover:bg-sky-500/15"
+                >
+                  <Package className="mt-0.5 h-3.5 w-3.5 shrink-0 text-sky-300" />
+                  <div className="min-w-0">
+                    <div className="text-xs font-medium text-sky-200">
+                      Tous les calques ({layers.length} PNG)
+                    </div>
+                    <div className="truncate font-mono text-[10px] text-zinc-400">
+                      {exportBaseSlug}-calque-0..{Math.max(0, layers.length - 1)}.png
+                    </div>
+                  </div>
+                </button>
+              </div>
+            )}
+          </div>
+
           <button
             type="button"
             onClick={() => setIsFullscreen((v) => !v)}
             title={isFullscreen ? 'Quitter le plein écran (Échap)' : 'Éditer en plein écran'}
-            className={`flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-medium transition ${
+            className={`flex items-center gap-1 rounded-lg border p-1.5 text-xs font-medium transition ${
               isFullscreen
-                ? 'border-amber-400/50 bg-amber-400/20 text-amber-200 hover:bg-amber-400/30'
+                ? 'border-amber-400/50 bg-amber-400/20 px-2.5 text-amber-200 hover:bg-amber-400/30'
                 : 'border-white/10 bg-white/5 text-zinc-200 hover:bg-white/10'
             }`}
           >
             {isFullscreen ? (
               <>
-                <Minimize2 className="h-3.5 w-3.5" /> Quitter (Échap)
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Échap</span>
               </>
             ) : (
-              <>
-                <Maximize2 className="h-3.5 w-3.5" /> Plein écran
-              </>
+              <Maximize2 className="h-3.5 w-3.5" />
             )}
           </button>
         </div>
@@ -1573,7 +1736,7 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
                             onClick={() =>
                               downloadDataUrl(
                                 mediaToDataUrl(layer.item),
-                                `nano-banana-3-layer-${idx}.png`,
+                                `${exportBaseSlug}-calque-${idx}.png`,
                               )
                             }
                             className="rounded p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
@@ -1655,7 +1818,10 @@ export const LayerCompositor: React.FC<LayerCompositorProps> = ({
                 <button
                   type="button"
                   onClick={() =>
-                    downloadDataUrl(mediaToDataUrl(layer.item), `nano-banana-3-layer-${idx}.png`)
+                    downloadDataUrl(
+                      mediaToDataUrl(layer.item),
+                      `${exportBaseSlug}-calque-${idx}.png`,
+                    )
                   }
                   className="rounded-lg bg-white/5 p-1.5 text-zinc-300 hover:bg-white/10 hover:text-white"
                 >

@@ -287,6 +287,7 @@ function buildInteractionParams(payload: StudioRequestPayload): Record<string, u
 interface PersistedTurnMetadata {
   turnId: string;
   savedFolder: string;
+  title?: string;
   timestamp: number;
   mode: StudioResponsePayload['mode'];
   prompt: string;
@@ -320,7 +321,10 @@ async function saveTurnToDisk(
   sourceImage?: { data: string; mimeType: string },
 ): Promise<StudioResponsePayload> {
   const shortSuffix = Math.random().toString(36).slice(2, 6);
-  const folderName = `${formatFolderTimestamp(turn.timestamp)}_${slugify(turn.mode)}_${shortSuffix}`;
+  const titleSlug = turn.title?.trim() ? slugify(turn.title.trim()) : '';
+  const folderName = titleSlug
+    ? `${formatFolderTimestamp(turn.timestamp)}_${titleSlug}_${shortSuffix}`
+    : `${formatFolderTimestamp(turn.timestamp)}_${slugify(turn.mode)}_${shortSuffix}`;
   const folderPath = path.join(OUTPUTS_DIR, folderName);
   await fs.mkdir(folderPath, { recursive: true });
 
@@ -378,6 +382,7 @@ async function saveTurnToDisk(
   const metadata: PersistedTurnMetadata = {
     turnId: folderName,
     savedFolder: folderName,
+    title: turn.title?.trim() || undefined,
     timestamp: turn.timestamp,
     mode: turn.mode,
     prompt: turn.prompt,
@@ -457,6 +462,7 @@ async function loadHistoryFromDisk(): Promise<StudioResponsePayload[]> {
       turns.push({
         turnId: meta.turnId || folderName,
         savedFolder: folderName,
+        title: meta.title,
         timestamp: meta.timestamp || 0,
         mode: meta.mode || 'studio',
         prompt: meta.prompt || '',
@@ -500,6 +506,38 @@ app.get('/api/history', async (_req, res) => {
     res.json({ turns, outputsDir: OUTPUTS_DIR });
   } catch (err) {
     res.status(500).json({ error: err instanceof Error ? err.message : 'Erreur lecture historique' });
+  }
+});
+
+app.patch('/api/history/:id', async (req, res) => {
+  try {
+    const id = path.basename(req.params.id);
+    if (!id || id === '.' || id === '..') {
+      res.status(400).json({ error: 'Identifiant invalide' });
+      return;
+    }
+    const targetDir = path.join(OUTPUTS_DIR, id);
+    if (!targetDir.startsWith(OUTPUTS_DIR + path.sep)) {
+      res.status(400).json({ error: 'Chemin interdit' });
+      return;
+    }
+    const metaPath = path.join(targetDir, 'metadata.json');
+    const raw = await fs.readFile(metaPath, 'utf-8');
+    const meta = JSON.parse(raw) as PersistedTurnMetadata;
+
+    const nextTitle = typeof req.body?.title === 'string' ? req.body.title.trim().slice(0, 120) : '';
+    if (nextTitle) {
+      meta.title = nextTitle;
+    } else {
+      delete meta.title;
+    }
+
+    await fs.writeFile(metaPath, JSON.stringify(meta, null, 2), 'utf-8');
+    res.json({ ok: true, turnId: id, title: meta.title || '' });
+  } catch (err) {
+    res.status(500).json({
+      error: err instanceof Error ? err.message : 'Erreur lors du renommage du projet',
+    });
   }
 });
 
@@ -560,6 +598,7 @@ app.post('/api/save-composite', async (req, res) => {
     const body = req.body as {
       data?: string;
       mimeType?: string;
+      title?: string;
       prompt?: string;
       label?: string;
       sourceTurnId?: string;
@@ -572,10 +611,12 @@ app.post('/api/save-composite', async (req, res) => {
     }
 
     const mimeType = body.mimeType || 'image/png';
+    const cleanTitle = body.title?.trim().slice(0, 120) || undefined;
     const now = Date.now();
     const rawTurn: StudioResponsePayload = {
       turnId: `composite-${now}`,
       timestamp: now,
+      title: cleanTitle,
       mode: 'studio',
       prompt: body.prompt?.trim() || 'Composition éditée depuis les calques',
       interactionId: '',
@@ -589,7 +630,7 @@ app.post('/api/save-composite', async (req, res) => {
           data: rawBase64,
           mimeType,
           isSvg: false,
-          label: body.label?.trim() || 'Composite Édité',
+          label: cleanTitle || body.label?.trim() || 'Composite Édité',
         },
       ],
       texts: [],
@@ -598,6 +639,7 @@ app.post('/api/save-composite', async (req, res) => {
       requestPayload: {
         source: 'layer_compositor_edit',
         sourceTurnId: body.sourceTurnId,
+        title: cleanTitle,
       },
       rawResponsePreview: {
         source: 'local_layer_compositor',

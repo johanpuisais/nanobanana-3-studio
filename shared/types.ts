@@ -93,6 +93,7 @@ export interface SearchGroundingInfo {
 export interface StudioResponsePayload {
   turnId: string;
   savedFolder?: string;
+  title?: string;
   interactionId: string;
   status: string;
   model: string;

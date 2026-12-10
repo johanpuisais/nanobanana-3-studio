@@ -8,6 +8,7 @@ import type {
 export interface HistoryTurn {
   id: string;
   savedFolder?: string;
+  title?: string;
   timestamp: number;
   mode: StudioMode;
   prompt: string;
@@ -32,6 +33,7 @@ export function responseToHistoryTurn(resp: StudioResponsePayload): HistoryTurn 
   return {
     id: resp.turnId || `turn-${resp.timestamp}`,
     savedFolder: resp.savedFolder,
+    title: resp.title,
     timestamp: resp.timestamp || Date.now(),
     mode: resp.mode,
     prompt: resp.prompt,
@@ -218,6 +220,17 @@ export async function optimizeReferenceImage(
     height: targetH,
     wasOptimized: true,
   };
+}
+
+export function slugifyFilename(name?: string, fallback = 'nano-banana-3'): string {
+  const cleaned = (name || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '')
+    .slice(0, 60);
+  return cleaned || fallback;
 }
 
 export function downloadDataUrl(dataUrl: string, filename: string) {

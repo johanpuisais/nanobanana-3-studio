@@ -6,13 +6,17 @@ L’**Éditeur de Calques** (`src/components/LayerCompositor.tsx`) s’active au
 
 ---
 
-## 1. Les 3 modes d’affichage
+## 1. Les 3 modes d’affichage & barre compacte sur 1 ligne
+
+La barre d’outils tient sur **une seule ligne** aussi bien dans le Studio qu’en mode Plein écran :
+- À gauche : sélecteur de vue (**`Édition` · `Aperçu` · `Grille`**) + bouton icône **Magnétisme** (aimant cyan lorsqu’actif).
+- À droite : **Réinitialiser tout (`↺`)**, **`Enregistrer`**, menu unifié **`Exporter ▾`** (PNG, `.PSD`, calques séparés) et bouton **Plein écran (`⛶`)**.
 
 | Mode | Rôle |
 | --- | --- |
 | **Édition** | Espace interactif complet : sélection d’objets au clic, poignées de transformation, lignes guides magnétiques, inspecteur de transparence/fusion et pile de calques. |
-| **Aperçu propre** | Masque le cadre de sélection et les poignées pour contrôler visuellement la composition finale telle qu’elle sera exportée. |
-| **Calques séparés** | Vue en grille éclatée permettant d’inspecter chaque calque PNG isolément (taille, format, téléchargement individuel). |
+| **Aperçu** | Masque le cadre de sélection et les poignées pour contrôler visuellement la composition finale telle qu’elle sera exportée. |
+| **Grille** | Vue en grille éclatée permettant d’inspecter chaque calque PNG isolément (taille, format, téléchargement individuel). |
 
 ---
 
@@ -89,13 +93,19 @@ Cliquez sur **`Plein écran`** dans la barre d’outils pour passer l’éditeur
 
 ---
 
-## 8. Exportation & sauvegarde dans la Galerie
+## 8. Nom de projet, Exportation (.PNG / .PSD) & Sauvegarde Galerie
 
-| Bouton | Comportement |
+### Nom de projet personnalisé
+Vous pouvez renommer n’importe quelle création directement depuis le champ **`Nommer ce projet…`** (icône crayon dans la barre supérieure du résultat, ou dans la barre plein écran de l’éditeur). Le nom est immédiatement sauvegardé dans `metadata.json` (`PATCH /api/history/:id`), affiché en titre dans la **Galerie**, et utilisé automatiquement pour nommer tous vos fichiers exportés (`<nom-du-projet>.png`, `<nom-du-projet>.psd`, `<nom-du-projet>-calque-X.png`) ainsi que les dossiers enregistrés dans `outputs/`.
+
+### Actions d’enregistrement et menu `Exporter ▾`
+
+| Action | Comportement |
 | --- | --- |
-| **Enregistrer** | Rend la composition visible (avec toutes vos transformations, opacités, modes de fusion et ordre Z) à la **résolution native complète**, puis l’enregistre sur disque dans `outputs/` via `POST /api/save-composite` et l’ajoute en haut de la **Galerie**. Elle devient immédiatement réutilisable dans tous les autres pipelines (*Upscale 8K*, *Masque*, *Depth/Normals*, *+ Référence*). |
-| **Exporter PNG** | Télécharge directement le PNG composite modifié à la résolution native sans perte. |
-| **Calques (N)** | Télécharge l’ensemble des calques PNG originaux séparément. |
+| **Enregistrer** | Rend la composition visible (transformations, opacités, modes de fusion et ordre Z) à la **résolution native complète**, puis l’enregistre sur disque dans `outputs/` (avec le nom du projet) via `POST /api/save-composite` et l’ajoute en haut de la **Galerie**. |
+| **Exporter ▾ → Exporter PNG** | Télécharge directement le PNG composite fusionné à la résolution native sans perte. |
+| **Exporter ▾ → Exporter `.PSD` (non fusionné)** | Génère un fichier **Adobe Photoshop `.PSD` multicouche** (via `ag-psd`, chargé à la demande) **compatible Photoshop, Affinity Photo, Photopea, GIMP, Krita et Procreate**. Chaque calque reste **séparé et éditable** avec son nom, son canal alpha RGBA, sa position/transformation, son opacité, sa visibilité (y compris les calques masqués), son verrouillage de position, son ordre Z et son **mode de fusion** (les 16 modes sont préservés). Un aperçu composite et une miniature sont embarqués. |
+| **Exporter ▾ → Tous les calques (N PNG)** | Télécharge l’ensemble des calques PNG originaux séparément. |
 
 ---
 

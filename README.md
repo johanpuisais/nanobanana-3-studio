@@ -20,12 +20,12 @@ Application web complète pour exploiter toutes les capacités de l'API **Google
 - **Exécution Asynchrone Anti-Timeout (`background: true`)** : exécution en arrière-plan avec polling `interactions.get()` (et bascule automatique en synchrone si non supporté) pour éviter les timeouts `504 deadline_exceeded` sur les rendus lourds.
 - **Google Search & Image Grounding** : `tools: [{ type: "google_search", search_types: ["web_search", "image_search"] }]` avec affichage des requêtes et sources.
 - **Fond Transparent Alpha (RGBA)** : `background: "transparent"` + prévisualisation sur damier clair/sombre/noir/blanc.
-- **Décomposition & Édition de Calques** : éditeur et compositeur interactif complet (**mode plein écran**, **magnétisme** avec lignes guides sur bords/centres/autres calques, **16 modes de fusion** et **opacité** synchronisés 1:1 aperçu ↔ export PNG, sélection directe par objet alpha, déplacer, redimensionner, pivoter, miroir H/V, verrouillage, Solo, ordre Z, export PNG pleine résolution et sauvegarde directe dans `outputs/` & la Galerie — voir [guide dédié](./docs/EDITEUR_CALQUES.md)).
+- **Décomposition & Édition de Calques** : éditeur et compositeur interactif complet (**barre unique compacte**, **mode plein écran**, **magnétisme** avec lignes guides sur bords/centres/autres calques, **16 modes de fusion** et **opacité** synchronisés 1:1 aperçu ↔ export, sélection directe par objet alpha, déplacer, redimensionner, pivoter, miroir H/V, verrouillage, Solo, ordre Z, **nom de projet éditable**, export **PNG** et **`.PSD` multicouche non fusionné** compatible **Photoshop & Affinity Photo**, sauvegarde directe dans `outputs/` & la Galerie — voir [guide dédié](./docs/EDITEUR_CALQUES.md)).
 - **SVG Multicouches Éditables (`svg_layering`)** : modification en direct des nœuds `<text>`, visibilité des groupes `<g>`, éditeur de code SVG, export `.svg` et `.png`.
 - **Édition par Masque Binaire (`reference_type: "mask"`)** : canvas de peinture intégré générant automatiquement un masque binaire noir/blanc à la résolution exacte de l'image source.
 - **Upscaling Direct (`task: "upscale"`)** : suréchantillonnage 2K / 4K / 8K avec comparateur Avant/Après et lecture des dimensions en pixels.
 - **Perception Visuelle Dense 3D** : segmentation d'instances, cartes de profondeur métrique (*Depth Maps*) et normales de surface 3D avec superposition réglable.
-- **Sauvegarde automatique dans `outputs/`** : chaque génération (PNG, calques, SVG, image source et `metadata.json`) est enregistrée localement et rechargée automatiquement dans la galerie à chaque démarrage.
+- **Sauvegarde automatique dans `outputs/` & nommage de projets** : chaque génération (PNG, calques, SVG, image source et `metadata.json`) est enregistrée localement, renommable en 1 clic dans la barre de résultat (nom réutilisé pour tous les exports PNG / `.PSD` / SVG et la sauvegarde), et rechargée automatiquement dans la galerie à chaque démarrage.
 - **Inspecteur API Développeur** : payload JSON exact, réponse brute, et snippets copiables en **cURL**, **TypeScript (`@google/genai`)** et **Python (`google-genai`)**.
 
 ---
@@ -53,6 +53,15 @@ npm run dev
 ```
 - Frontend Vite : `http://localhost:5173`
 - API Backend Express : `http://localhost:3001`
+
+---
+
+## Mettre à jour sans perdre vos travaux passés
+
+Vos créations (**`outputs/`**), votre clé API (**`.env`**) et votre runtime portable (**`runtime/`**) sont exclus de Git et des archives de Release : ils ne sont **jamais écrasés** lors d'une mise à jour.
+
+- **Installation via Git (`git clone`)** : fermez l'application puis double-cliquez sur **`update.bat`** (Windows) ou lancez **`./update.command`** (macOS/Linux) — ou exécutez manuellement `git pull --ff-only && npm install && npm run build`.
+- **Installation via ZIP (GitHub Releases)** : décompressez la nouvelle version dans un nouveau dossier, copiez simplement vos dossiers **`outputs/`** (et **`runtime/`** si présent) ainsi que votre fichier **`.env`** depuis l'ancien dossier vers le nouveau, puis lancez `start.bat` / `start.command`.
 
 ---
 

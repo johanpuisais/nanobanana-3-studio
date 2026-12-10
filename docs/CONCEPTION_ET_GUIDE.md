@@ -160,8 +160,10 @@ Lorsque le serveur tourne (`http://localhost:3001`), un agent IA peut piloter to
   Exécute une interaction `gemini-nano-banana-3`, enregistre les fichiers sur disque et renvoie un `StudioResponsePayload`.
   - Header optionnel : `x-gemini-api-key: <CLE>` (prioritaire sur `process.env.GEMINI_API_KEY`).
   - Corps JSON : `StudioRequestPayload` (défini dans `shared/types.ts`).
+- **`PATCH /api/history/:id`**
+  Renomme un projet (`{ "title": "Mon projet" }`) en mettant à jour `metadata.json` dans `outputs/:id/`.
 - **`POST /api/save-composite`**
-  Enregistre une composition éditée (PNG base64) dans `outputs/` avec son `metadata.json` et renvoie le `StudioResponsePayload` prêt pour la galerie.
+  Enregistre une composition éditée (PNG base64 + `title` optionnel) dans `outputs/` avec son `metadata.json` et renvoie le `StudioResponsePayload` prêt pour la galerie.
 - **`DELETE /api/history/:id`** / **`DELETE /api/history`**
   Supprime un dossier de génération précis ou vide `outputs/`.
 - **`POST /api/open-outputs`**
@@ -196,7 +198,8 @@ La réponse contient :
 - `src/App.tsx` — État global du studio, 7 modes, barre supérieure, panneau paramètres, pipelines croisés, galerie.
 - `src/data/presets.ts` — Métadonnées des modes, presets de prompts, ratios supportés, nuanciers et polices.
 - `src/components/MaskCanvas.tsx` — Peinture de masque et export PNG binaire (`#FFFFFF` / `#000000`) aligné à la résolution naturelle.
-- `src/components/LayerCompositor.tsx` — Éditeur & compositeur de calques RGBA (détection de boîte englobante alpha, magnétisme + lignes guides, 16 modes de fusion 1:1 `mix-blend-mode`/`globalCompositeOperation`, mode plein écran, déplacer/redimensionner/pivoter/miroir/verrouillage, Solo, opacité, ordre Z, export composite pleine résolution et enregistrement galerie).
+- `src/components/LayerCompositor.tsx` — Éditeur & compositeur de calques RGBA (barre compacte 1 ligne, menu Exporter PNG/`.PSD`/calques, détection de boîte englobante alpha, magnétisme + lignes guides, 16 modes de fusion 1:1, mode plein écran, déplacer/redimensionner/pivoter/miroir/verrouillage, Solo, opacité, ordre Z, sauvegarde galerie).
+- `src/utils/psdExport.ts` — Générateur `.PSD` multicouche non fusionné (`ag-psd`, chargé dynamiquement) compatible Photoshop & Affinity Photo.
 - `src/components/SvgLiveEditor.tsx` — Parsing DOM XML du SVG (`<text>`, `<g>`), édition live et sérialisation.
 - `src/components/CompareSlider.tsx` — Comparateur rideau Avant/Après + mode superposition + lecture des dimensions pixels.
 - `src/components/ApiInspectorModal.tsx` — Inspecteur JSON & générateurs de code (cURL / TypeScript / Python).
