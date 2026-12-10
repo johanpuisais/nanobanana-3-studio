@@ -6,13 +6,13 @@ Application web complète pour exploiter toutes les capacités de l'API **Google
 
 ## Captures d'écran
 
-| Studio — génération & galerie | SVG Live — code et textes éditables |
+| Studio — génération & galerie | Éditeur de calques — déplacer, redimensionner & pivoter |
 | :---: | :---: |
-| ![Studio](./docs/screenshots/studio-generation.png) | ![Code SVG](./docs/screenshots/svg-code-editable.png) |
+| ![Studio](./docs/screenshots/studio-generation.png) | ![Éditeur de calques](./docs/screenshots/editeur-calques.png) |
 
-**Inspecteur API — payload JSON, réponse brute, cURL, TypeScript et Python**
-
-![Inspecteur API](./docs/screenshots/inspecteur-api.png)
+| SVG Live — code et textes éditables | Inspecteur API — JSON, cURL, TypeScript & Python |
+| :---: | :---: |
+| ![Code SVG](./docs/screenshots/svg-code-editable.png) | ![Inspecteur API](./docs/screenshots/inspecteur-api.png) |
 
 ## Fonctionnalités
 
