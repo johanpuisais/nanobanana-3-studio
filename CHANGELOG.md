@@ -2,6 +2,16 @@
 
 Toutes les modifications notables de **Nano Banana 3 Studio** sont consignées dans ce fichier.
 
+## [1.3.2] - 2026-12-11
+
+### Corrections critiques (Windows)
+- **Correction de `start.bat` et `update.bat` sur les nouvelles installations Windows** :
+  - Résolution systématique du **chemin complet** vers `node.exe` et `npm.cmd` (`where node.exe` / `where npm.cmd`) : corrige l'erreur `Cannot find module '<projet>\node_modules\npm\bin\npm-cli.js'` causée par `call "npm"` (qui corrompait `%~dp0` dans `npm.cmd` sur tout PC utilisant Node.js système sans `runtime\`).
+  - Remplacement des blocs `if (...)` imbriqués par des labels plats (`goto`) pour éliminer les bugs d'expansion retardée (`%NPM_CMD%` / `%PATH%` contenant `Program Files (x86)`).
+  - Passage sécurisé du dossier cible via variable d'environnement `$env:NB3_RUNTIME` lors du téléchargement portable PowerShell, utilisation de `pushd "%~dp0"` (compatible espaces, parenthèses, apostrophes et chemins réseau UNC) et échappement propre des chemins affichés.
+
+---
+
 ## [1.3.1] - 2026-12-10
 
 ### Ajouts & améliorations
