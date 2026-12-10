@@ -6,7 +6,7 @@ Ce fichier décrit l'architecture, les contrats API et les invariants techniques
 - **Modèle cible** : `gemini-nano-banana-3` via Google Gen AI SDK (`@google/genai@^3.8.0`), endpoint **`v1beta/interactions`** (`ai.interactions.create`).
 - **Stack** : Frontend React 19 + Vite 6 + Tailwind CSS v4 (`src/`) · Backend Express + TypeScript (`server/index.ts`) · Types partagés (`shared/types.ts`).
 - **Portabilité** : `npm run build` produit `dist/` (client statique) et `dist-server/server/index.js` (serveur JS pur exécutable par `node` ou `runtime/node.exe` via `start.bat` / `start.command`).
-- **Persistance** : chaque génération est écrite dans `outputs/<YYYY-MM-DD_HH-mm-ss>_<mode>_<id>/` (`metadata.json` + `.png`/`.jpg`/`.svg` + optionnel `source.*`).
+- **Persistance** : chaque génération est écrite dans `outputs/<YYYY-MM-DD_HH-mm-ss>_<mode>_<id>/` (`metadata.json` + `.png`/`.jpg`/`.svg` + toutes les images sources `source.*`, `source_2.*`, …).
 
 ## 2. Arborescence clé
 | Chemin | Rôle |

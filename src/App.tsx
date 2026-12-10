@@ -64,6 +64,7 @@ import {
   optimizeReferenceImage,
   responseToHistoryTurn,
   slugifyFilename,
+  urlToInputImage,
   type HistoryTurn,
 } from './utils/studio';
 import { MaskCanvas } from './components/MaskCanvas';
@@ -288,6 +289,8 @@ export default function App() {
   const [showHistoryDrawer, setShowHistoryDrawer] = useState(true);
   const [selectedHex, setSelectedHex] = useState('#F5C542');
   const [projectNameDraft, setProjectNameDraft] = useState('');
+  const [nameSavedOk, setNameSavedOk] = useState(false);
+  const restoreSeqRef = useRef(0);
 
   useEffect(() => {
     localStorage.setItem('nb3_api_key', apiKey);
@@ -355,18 +358,201 @@ export default function App() {
 
   const handleRenameTurn = async (turnId: string, nextTitleRaw: string) => {
     const nextTitle = nextTitleRaw.trim().slice(0, 120);
+    const targetTurn = history.find((t) => t.id === turnId);
+    const folderId = targetTurn?.savedFolder || turnId;
+
     setHistory((prev) =>
       prev.map((t) => (t.id === turnId ? { ...t, title: nextTitle || undefined } : t)),
     );
     try {
-      await fetch(`/api/history/${encodeURIComponent(turnId)}`, {
+      const res = await fetch(`/api/history/${encodeURIComponent(folderId)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ title: nextTitle }),
       });
+      if (!res.ok) {
+        const msg =
+          res.status === 404
+            ? 'Impossible de sauvegarder le nom du projet (route PATCH absente du serveur actif : fermez puis relancez start.bat).'
+            : `Impossible de sauvegarder le nom du projet (HTTP ${res.status}).`;
+        setErrorMsg(msg);
+        return;
+      }
+      setNameSavedOk(true);
+      setTimeout(() => setNameSavedOk(false), 1800);
     } catch {
-      // ignore offline error
+      setErrorMsg('Impossible de joindre le serveur local pour sauvegarder le nom du projet.');
     }
+  };
+
+  // Load a gallery turn AND restore its mode, prompt, API parameters, and source/reference images
+  const handleSelectHistoryTurn = async (turn: HistoryTurn) => {
+    const seq = ++restoreSeqRef.current;
+    setSelectedTurnId(turn.id);
+    setErrorMsg(null);
+    setChainedInteractionId(null);
+
+    const targetMode: StudioMode = turn.mode || 'studio';
+    setMode(targetMode);
+
+    const rp = (turn.requestPayload || {}) as Record<string, unknown>;
+    const isLocalComposite = rp.source === 'layer_compositor_edit';
+
+    if (!isLocalComposite) {
+      if (typeof rp.model === 'string' && rp.model.trim() && rp.model !== 'layer-compositor') {
+        setModelId(rp.model.trim());
+      }
+
+      // Extract response_format (text+image array or single image object)
+      let restoredIncludeText: boolean | undefined;
+      let imgFmt: Record<string, unknown> | undefined;
+      if (Array.isArray(rp.response_format)) {
+        restoredIncludeText = rp.response_format.some(
+          (entry) => entry && typeof entry === 'object' && (entry as Record<string, unknown>).type === 'text',
+        );
+        imgFmt = rp.response_format.find(
+          (entry) => entry && typeof entry === 'object' && (entry as Record<string, unknown>).type === 'image',
+        ) as Record<string, unknown> | undefined;
+      } else if (rp.response_format && typeof rp.response_format === 'object') {
+        restoredIncludeText = false;
+        imgFmt = rp.response_format as Record<string, unknown>;
+      }
+
+      const validSizes: ImageSize[] = ['512', '1K', '2K', '4K', '8K'];
+      const validRatios = ASPECT_RATIOS as readonly string[];
+      const validBgs: BackgroundMode[] = ['auto', 'opaque', 'transparent'];
+      const validMimes: OutputMimeType[] = ['image/png', 'image/jpeg'];
+      const validThinking: ThinkingLevel[] = ['minimal', 'low', 'medium', 'high'];
+
+      const patch: Partial<ModeSettings> = {
+        prompt: targetMode === 'upscale' ? '' : turn.prompt || '',
+      };
+
+      if (restoredIncludeText !== undefined) {
+        patch.includeTextOutput = restoredIncludeText;
+      }
+
+      if (imgFmt) {
+        if (typeof imgFmt.mime_type === 'string' && validMimes.includes(imgFmt.mime_type as OutputMimeType)) {
+          patch.mimeType =
+            targetMode === 'transparent' || targetMode === 'perception'
+              ? 'image/png'
+              : (imgFmt.mime_type as OutputMimeType);
+        }
+
+        if (typeof imgFmt.background === 'string' && validBgs.includes(imgFmt.background as BackgroundMode)) {
+          patch.background = targetMode === 'transparent' ? 'transparent' : (imgFmt.background as BackgroundMode);
+        } else {
+          patch.background =
+            targetMode === 'transparent'
+              ? 'transparent'
+              : targetMode === 'perception'
+                ? 'opaque'
+                : 'auto';
+        }
+
+        if (typeof imgFmt.image_size === 'string') {
+          const sz = imgFmt.image_size.trim();
+          if (/^\d+x\d+$/i.test(sz)) {
+            patch.customDimensions = sz.toLowerCase();
+          } else if (validSizes.includes(sz.toUpperCase() as ImageSize)) {
+            patch.imageSize = sz.toUpperCase() as ImageSize;
+            patch.customDimensions = '';
+          }
+        }
+
+        if (typeof imgFmt.aspect_ratio === 'string' && validRatios.includes(imgFmt.aspect_ratio)) {
+          patch.aspectRatio = imgFmt.aspect_ratio as AspectRatio;
+        } else {
+          patch.aspectRatio = 'auto';
+        }
+      }
+
+      const genCfg =
+        rp.generation_config && typeof rp.generation_config === 'object'
+          ? (rp.generation_config as Record<string, unknown>)
+          : undefined;
+
+      if (genCfg) {
+        if (
+          typeof genCfg.thinking_level === 'string' &&
+          validThinking.includes(genCfg.thinking_level as ThinkingLevel)
+        ) {
+          patch.thinkingLevel = genCfg.thinking_level as ThinkingLevel;
+        }
+        if (typeof genCfg.thinking_summaries === 'string') {
+          setIncludeThoughtSummary(genCfg.thinking_summaries !== 'none');
+        }
+        if (typeof genCfg.seed === 'number' && Number.isFinite(genCfg.seed)) {
+          setSeedInput(String(genCfg.seed));
+        } else {
+          setSeedInput('');
+        }
+      } else {
+        setSeedInput('');
+      }
+
+      setSystemInstruction(typeof rp.system_instruction === 'string' ? rp.system_instruction : '');
+
+      // Tools (Google Web / Image Search grounding)
+      let restoredWeb = false;
+      let restoredImage = false;
+      if (Array.isArray(rp.tools)) {
+        for (const tool of rp.tools) {
+          if (tool && typeof tool === 'object' && (tool as Record<string, unknown>).type === 'google_search') {
+            const st = (tool as Record<string, unknown>).search_types;
+            if (Array.isArray(st)) {
+              if (st.includes('web_search')) restoredWeb = true;
+              if (st.includes('image_search')) restoredImage = true;
+            }
+          }
+        }
+      }
+      setWebSearch(restoredWeb);
+      setImageSearch(restoredImage);
+
+      setModeSettingsMap((prev) => ({
+        ...prev,
+        [targetMode]: { ...prev[targetMode], ...patch },
+      }));
+    } else if (turn.prompt) {
+      setModeSettingsMap((prev) => ({
+        ...prev,
+        [targetMode]: { ...prev[targetMode], prompt: turn.prompt },
+      }));
+    }
+
+    // Restore input / reference image(s) (and mask if saved)
+    const sourcesToLoad =
+      turn.sourceImages && turn.sourceImages.length > 0
+        ? turn.sourceImages
+        : turn.sourceImageDataUrl
+          ? [
+              {
+                filename: 'source.png',
+                url: turn.sourceImageDataUrl,
+                name: 'source.png',
+                mimeType: 'image/png',
+              },
+            ]
+          : [];
+
+    if (sourcesToLoad.length === 0) {
+      setReferenceImages([]);
+      setMaskBase64(null);
+      return;
+    }
+
+    const loaded = (await Promise.all(sourcesToLoad.map((s) => urlToInputImage(s)))).filter(
+      (x): x is InputImagePayload => x !== null,
+    );
+
+    if (seq !== restoreSeqRef.current) return;
+
+    const maskImg = loaded.find((img) => img.referenceType === 'mask');
+    const nonMaskRefs = loaded.filter((img) => img.referenceType !== 'mask');
+    setReferenceImages(nonMaskRefs.slice(0, 14));
+    setMaskBase64(maskImg ? maskImg.data : null);
   };
 
   const activeModeDef = useMemo(
@@ -808,6 +994,11 @@ export default function App() {
                 placeholder="Nommer ce projet…"
                 className="w-full min-w-0 bg-transparent text-xs font-medium text-zinc-100 placeholder-zinc-500 focus:outline-none"
               />
+              {nameSavedOk && (
+                <span title="Nom sauvegardé" className="shrink-0 text-emerald-400">
+                  <Check className="h-3.5 w-3.5" />
+                </span>
+              )}
             </div>
             <span className="shrink-0 font-mono text-[11px] text-zinc-400">
               {(selectedTurn.durationMs / 1000).toFixed(2)}s
@@ -1758,7 +1949,8 @@ export default function App() {
                     <button
                       key={turn.id}
                       type="button"
-                      onClick={() => setSelectedTurnId(turn.id)}
+                      onClick={() => handleSelectHistoryTurn(turn)}
+                      title="Cliquer pour afficher et recharger tous les paramètres et références dans le Studio"
                       className={`group flex flex-col gap-2 rounded-xl border p-2 text-left transition ${
                         isSelected
                           ? 'border-amber-400/50 bg-[#191D28]'
@@ -1809,7 +2001,7 @@ export default function App() {
                       <div className="flex items-center justify-between font-mono text-[10px] text-zinc-500">
                         <span>{(turn.durationMs / 1000).toFixed(1)}s</span>
                         <span className="flex items-center gap-0.5 text-amber-400/80 opacity-0 transition group-hover:opacity-100">
-                          Voir <ArrowRight className="h-2.5 w-2.5" />
+                          Charger <ArrowRight className="h-2.5 w-2.5" />
                         </span>
                       </div>
                     </button>

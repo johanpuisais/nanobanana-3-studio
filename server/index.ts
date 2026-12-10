@@ -9,6 +9,8 @@ import { fileURLToPath } from 'node:url';
 import { GoogleGenAI } from '@google/genai';
 import type {
   GeneratedMediaItem,
+  InputImagePayload,
+  SavedSourceMediaItem,
   SearchGroundingInfo,
   StudioRequestPayload,
   StudioResponsePayload,
@@ -133,6 +135,14 @@ function mimeToExt(mimeType: string, isSvg: boolean): string {
   if (mimeType.includes('jpeg') || mimeType.includes('jpg')) return 'jpg';
   if (mimeType.includes('webp')) return 'webp';
   return 'png';
+}
+
+function extToMime(filename: string): string {
+  const lower = filename.toLowerCase();
+  if (lower.endsWith('.jpg') || lower.endsWith('.jpeg')) return 'image/jpeg';
+  if (lower.endsWith('.webp')) return 'image/webp';
+  if (lower.endsWith('.svg')) return 'image/svg+xml';
+  return 'image/png';
 }
 
 function maybeDecodeSvg(
@@ -299,6 +309,12 @@ interface PersistedTurnMetadata {
   durationMs: number;
   executedInBackground?: boolean;
   sourceFilename?: string;
+  sources?: Array<{
+    filename: string;
+    name: string;
+    mimeType: string;
+    referenceType?: 'base_image' | 'mask';
+  }>;
   media: Array<{
     id: string;
     filename: string;
@@ -318,7 +334,7 @@ interface PersistedTurnMetadata {
 
 async function saveTurnToDisk(
   turn: StudioResponsePayload,
-  sourceImage?: { data: string; mimeType: string },
+  inputImages?: InputImagePayload[],
 ): Promise<StudioResponsePayload> {
   const shortSuffix = Math.random().toString(36).slice(2, 6);
   const titleSlug = turn.title?.trim() ? slugify(turn.title.trim()) : '';
@@ -330,11 +346,34 @@ async function saveTurnToDisk(
 
   let sourceFilename: string | undefined;
   let sourceImageUrl: string | undefined;
-  if (sourceImage?.data) {
-    const ext = mimeToExt(sourceImage.mimeType || 'image/png', false);
-    sourceFilename = `source.${ext}`;
-    await fs.writeFile(path.join(folderPath, sourceFilename), Buffer.from(sourceImage.data, 'base64'));
-    sourceImageUrl = `/outputs/${encodeURIComponent(folderName)}/${encodeURIComponent(sourceFilename)}`;
+  const savedSourcesMeta: NonNullable<PersistedTurnMetadata['sources']> = [];
+  const savedSourceItems: SavedSourceMediaItem[] = [];
+
+  for (let i = 0; i < (inputImages?.length || 0); i++) {
+    const src = inputImages![i];
+    if (!src?.data) continue;
+    const mime = src.mimeType || 'image/png';
+    const ext = mimeToExt(mime, mime.includes('svg'));
+    const filename = i === 0 ? `source.${ext}` : `source_${i + 1}.${ext}`;
+    await fs.writeFile(path.join(folderPath, filename), Buffer.from(src.data, 'base64'));
+    const url = `/outputs/${encodeURIComponent(folderName)}/${encodeURIComponent(filename)}`;
+    if (i === 0) {
+      sourceFilename = filename;
+      sourceImageUrl = url;
+    }
+    savedSourcesMeta.push({
+      filename,
+      name: src.name || filename,
+      mimeType: mime,
+      referenceType: src.referenceType,
+    });
+    savedSourceItems.push({
+      filename,
+      url,
+      name: src.name || filename,
+      mimeType: mime,
+      referenceType: src.referenceType,
+    });
   }
 
   const savedMediaMeta: PersistedTurnMetadata['media'] = [];
@@ -394,6 +433,7 @@ async function saveTurnToDisk(
     durationMs: turn.durationMs,
     executedInBackground: turn.executedInBackground,
     sourceFilename,
+    sources: savedSourcesMeta.length > 0 ? savedSourcesMeta : undefined,
     media: savedMediaMeta,
     texts: turn.texts,
     thoughts: turn.thoughts,
@@ -410,6 +450,7 @@ async function saveTurnToDisk(
     turnId: folderName,
     savedFolder: folderName,
     sourceImageUrl,
+    sourceImages: savedSourceItems.length > 0 ? savedSourceItems : undefined,
     media: enrichedMedia,
   };
 }
@@ -459,6 +500,28 @@ async function loadHistoryFromDisk(): Promise<StudioResponsePayload[]> {
           ? `/outputs/${encodeURIComponent(folderName)}/${encodeURIComponent(meta.sourceFilename)}`
           : undefined;
 
+      const sourceImages: SavedSourceMediaItem[] = [];
+      if (Array.isArray(meta.sources) && meta.sources.length > 0) {
+        for (const s of meta.sources) {
+          if (s.filename && fsSync.existsSync(path.join(OUTPUTS_DIR, folderName, s.filename))) {
+            sourceImages.push({
+              filename: s.filename,
+              url: `/outputs/${encodeURIComponent(folderName)}/${encodeURIComponent(s.filename)}`,
+              name: s.name || s.filename,
+              mimeType: s.mimeType || extToMime(s.filename),
+              referenceType: s.referenceType,
+            });
+          }
+        }
+      } else if (sourceImageUrl && meta.sourceFilename) {
+        sourceImages.push({
+          filename: meta.sourceFilename,
+          url: sourceImageUrl,
+          name: meta.sourceFilename,
+          mimeType: extToMime(meta.sourceFilename),
+        });
+      }
+
       turns.push({
         turnId: meta.turnId || folderName,
         savedFolder: folderName,
@@ -474,6 +537,7 @@ async function loadHistoryFromDisk(): Promise<StudioResponsePayload[]> {
         durationMs: meta.durationMs || 0,
         executedInBackground: meta.executedInBackground,
         sourceImageUrl,
+        sourceImages: sourceImages.length > 0 ? sourceImages : undefined,
         media,
         texts: meta.texts || [],
         thoughts: meta.thoughts || [],
@@ -904,11 +968,7 @@ app.post('/api/interact', async (req, res) => {
       rawResponsePreview: redactBase64(interaction) as Record<string, unknown>,
     };
 
-    const sourceImg = payload.images?.[0]
-      ? { data: payload.images[0].data, mimeType: payload.images[0].mimeType }
-      : undefined;
-
-    const savedTurn = await saveTurnToDisk(rawTurn, sourceImg);
+    const savedTurn = await saveTurnToDisk(rawTurn, payload.images);
     res.json(savedTurn);
   } catch (err: unknown) {
     if (clientAborted || res.writableEnded) return;

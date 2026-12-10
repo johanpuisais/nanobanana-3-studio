@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#FBBF24" />
+      <stop offset="100%" stop-color="#F97316" />
+    </linearGradient>
+    <linearGradient id="banana" x1="0.2" y1="0" x2="0.8" y2="1">
+      <stop offset="0%" stop-color="#FEF9C3" />
+      <stop offset="55%" stop-color="#FDE047" />
+      <stop offset="100%" stop-color="#FACC15" />
+    </linearGradient>
+  </defs>
+  <!-- Rounded amber-to-orange tile matching the top-left Studio logo -->
+  <rect x="2" y="2" width="60" height="60" rx="15" fill="url(#bg)" />
+  <rect x="2.75" y="2.75" width="58.5" height="58.5" rx="14.25" fill="none" stroke="#FFFFFF" stroke-opacity="0.22" stroke-width="1.5" />
+  <!-- Stylized Banana -->
+  <path
+    d="M44.5 14.5 C46.8 15.2 48.2 17.5 47.4 20.5 C45.2 29.8 39.2 39.5 29.2 45.2 C23.4 48.5 17.4 49.4 13.8 47.6 C12.4 46.9 12.2 45.1 13.4 44.1 C19.8 42.2 26.8 38.2 32.5 32.0 C37.6 26.5 40.8 20.6 41.8 16.0 C42.1 14.7 43.3 14.1 44.5 14.5 Z"
+    fill="url(#banana)"
+    stroke="#451A03"
+    stroke-width="2.6"
+    stroke-linejoin="round"
+    stroke-linecap="round"
+  />
+  <!-- Glossy highlight -->
+  <path
+    d="M42.8 21.8 C40.5 29.2 35.0 37.0 25.8 42.2"
+    fill="none"
+    stroke="#FFFFFF"
+    stroke-opacity="0.7"
+    stroke-width="2.2"
+    stroke-linecap="round"
+  />
+  <!-- Stem tip -->
+  <path
+    d="M44.2 14.6 L46.6 11.4"
+    stroke="#451A03"
+    stroke-width="3.2"
+    stroke-linecap="round"
+  />
+</svg>

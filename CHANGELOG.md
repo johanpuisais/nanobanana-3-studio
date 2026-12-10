@@ -2,6 +2,17 @@
 
 Toutes les modifications notables de **Nano Banana 3 Studio** sont consignées dans ce fichier.
 
+## [1.3.1] - 2026-12-10
+
+### Ajouts & améliorations
+- **Rechargement complet d'un projet au clic dans la Galerie** :
+  - Cliquer sur n'importe quelle vignette de la galerie bascule automatiquement sur l'onglet du mode correspondant (`Studio`, `Alpha PNG`, `Calques`, `SVG Live`, `Masque`, `Upscale 8K`, `Perception`) et restaure le prompt, `system_instruction`, la résolution / dimensions personnalisées, le ratio, l'arrière-plan, le format MIME, `thinking_level`, les résumés Thinking, le Seed, les options Google Web/Image Search ainsi que les images sources/de référence (et le masque le cas échéant).
+  - Sauvegarde désormais **toutes les images de référence d'entrée** (`source.*`, `source_2.*`, …) dans `outputs/` tout en restant 100 % rétrocompatible avec l'historique existant.
+- **Favicon SVG assorti au logo** : ajout de [`public/favicon.svg`](./public/favicon.svg) relié dans [`index.html`](./index.html), reprenant le carré arrondi ambre-orange et la banane du logo Studio.
+- **Confirmation visuelle & fiabilisation du renommage de projets** : utilisation de `savedFolder || id` pour `PATCH /api/history/:id`, icône verte `✓` de confirmation lors de la sauvegarde dans `metadata.json`, et affichage explicite d'une erreur si le serveur n'a pas encore été redémarré.
+
+---
+
 ## [1.3.0] - 2026-12-10
 
 ### Ajouts de fonctionnalités

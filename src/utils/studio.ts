@@ -1,6 +1,7 @@
 import type {
   GeneratedMediaItem,
   InputImagePayload,
+  SavedSourceMediaItem,
   StudioMode,
   StudioResponsePayload,
 } from '../../shared/types';
@@ -27,6 +28,7 @@ export interface HistoryTurn {
   requestPayload: Record<string, unknown>;
   rawResponsePreview: Record<string, unknown>;
   sourceImageDataUrl?: string; // data URL or /outputs/... URL for before/after comparisons
+  sourceImages?: SavedSourceMediaItem[];
 }
 
 export function responseToHistoryTurn(resp: StudioResponsePayload): HistoryTurn {
@@ -49,6 +51,7 @@ export function responseToHistoryTurn(resp: StudioResponsePayload): HistoryTurn 
     requestPayload: resp.requestPayload,
     rawResponsePreview: resp.rawResponsePreview,
     sourceImageDataUrl: resp.sourceImageUrl,
+    sourceImages: resp.sourceImages,
   };
 }
 
@@ -88,6 +91,46 @@ export async function mediaItemToBase64(item: GeneratedMediaItem): Promise<strin
     });
   }
   return '';
+}
+
+export async function urlToInputImage(src: SavedSourceMediaItem): Promise<InputImagePayload | null> {
+  try {
+    const res = await fetch(src.url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const base64 = await new Promise<string>((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => {
+        const str = String(reader.result || '');
+        const idx = str.indexOf(',');
+        resolve(idx >= 0 ? str.slice(idx + 1) : str);
+      };
+      reader.onerror = () => reject(new Error('Erreur lecture image source'));
+      reader.readAsDataURL(blob);
+    });
+    const mimeType = src.mimeType || blob.type || 'image/png';
+    let width: number | undefined;
+    let height: number | undefined;
+    try {
+      const dims = await getImageDimensions(`data:${mimeType};base64,${base64}`);
+      width = dims.width;
+      height = dims.height;
+    } catch {
+      // ignore
+    }
+    return {
+      id: `restored-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+      name: src.name || src.filename,
+      data: base64,
+      mimeType,
+      referenceType: src.referenceType,
+      width,
+      height,
+      wasOptimized: false,
+    };
+  } catch {
+    return null;
+  }
 }
 
 export async function fileToInputImage(file: File): Promise<InputImagePayload> {

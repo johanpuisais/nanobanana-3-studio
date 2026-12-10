@@ -25,7 +25,7 @@ Application web complète pour exploiter toutes les capacités de l'API **Google
 - **Édition par Masque Binaire (`reference_type: "mask"`)** : canvas de peinture intégré générant automatiquement un masque binaire noir/blanc à la résolution exacte de l'image source.
 - **Upscaling Direct (`task: "upscale"`)** : suréchantillonnage 2K / 4K / 8K avec comparateur Avant/Après et lecture des dimensions en pixels.
 - **Perception Visuelle Dense 3D** : segmentation d'instances, cartes de profondeur métrique (*Depth Maps*) et normales de surface 3D avec superposition réglable.
-- **Sauvegarde automatique dans `outputs/` & nommage de projets** : chaque génération (PNG, calques, SVG, image source et `metadata.json`) est enregistrée localement, renommable en 1 clic dans la barre de résultat (nom réutilisé pour tous les exports PNG / `.PSD` / SVG et la sauvegarde), et rechargée automatiquement dans la galerie à chaque démarrage.
+- **Sauvegarde automatique dans `outputs/`, nommage & rechargement de projets** : chaque génération (PNG, calques, SVG, **toutes les images sources/références** et `metadata.json`) est enregistrée localement, renommable en 1 clic dans la barre de résultat (nom réutilisé pour tous les exports PNG / `.PSD` / SVG et la sauvegarde), et **cliquer sur une vignette de la galerie recharge automatiquement le mode, le prompt, tous les paramètres API et les images de référence initiales** pour relancer ou itérer en 1 clic.
 - **Inspecteur API Développeur** : payload JSON exact, réponse brute, et snippets copiables en **cURL**, **TypeScript (`@google/genai`)** et **Python (`google-genai`)**.
 
 ---

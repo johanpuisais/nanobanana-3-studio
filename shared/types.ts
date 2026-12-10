@@ -90,6 +90,14 @@ export interface SearchGroundingInfo {
   }>;
 }
 
+export interface SavedSourceMediaItem {
+  filename: string;
+  url: string;
+  name: string;
+  mimeType: string;
+  referenceType?: 'base_image' | 'mask';
+}
+
 export interface StudioResponsePayload {
   turnId: string;
   savedFolder?: string;
@@ -105,6 +113,7 @@ export interface StudioResponsePayload {
   prompt: string;
   previousInteractionId?: string;
   sourceImageUrl?: string;
+  sourceImages?: SavedSourceMediaItem[];
   media: GeneratedMediaItem[];
   texts: string[];
   thoughts: string[];

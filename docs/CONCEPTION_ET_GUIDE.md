@@ -65,7 +65,7 @@ flowchart LR
 
 ### 2.2 Fonctionnalités transversales
 - **Pipelines croisés en 1 clic** : sous chaque image générée (ou rechargée depuis l'historique), des boutons permettent de l'envoyer immédiatement comme entrée vers *Décomposer*, *Masquer*, *Upscale 8K*, *Depth/Normals* ou *+ Référence*.
-- **Galerie persistante (`outputs/`)** : chargement automatique au démarrage depuis le disque, bouton **`outputs/`** pour ouvrir le dossier dans l'Explorateur Windows / Finder macOS, suppression individuelle ou purge globale.
+- **Galerie persistante (`outputs/`) & rechargement complet en 1 clic** : chargement automatique au démarrage depuis le disque, bouton **`outputs/`** pour ouvrir le dossier dans l'Explorateur Windows / Finder macOS, renommage par projet (`PATCH /api/history/:id`), **rechargement complet** au clic sur une vignette (bascule dans le mode d'origine et restaure prompt, résolution, ratio, thinking, seed, grounding et toutes les images de référence sources), suppression individuelle ou purge globale.
 - **Inspecteur API Développeur** : accessible à tout moment (même avant de lancer une requête) pour inspecter le payload JSON exact, la réponse brute tronquée proprement sur les base64, la latence, l'`interaction.id`, et copier la requête prête à l'emploi en **cURL**, **TypeScript (`@google/genai`)** ou **Python (`google-genai`)**.
 
 ---
