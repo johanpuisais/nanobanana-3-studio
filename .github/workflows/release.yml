@@ -1,0 +1,52 @@
+name: Release GitHub
+
+on:
+  push:
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Extract release notes from CHANGELOG.md
+        id: notes
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          node -e '
+            const fs = require("fs");
+            const tag = process.env.TAG_NAME || "";
+            const ver = tag.replace(/^v/, "");
+            let body = "";
+            if (fs.existsSync("CHANGELOG.md")) {
+              const lines = fs.readFileSync("CHANGELOG.md", "utf8").split(/\r?\n/);
+              const startIdx = lines.findIndex((l) => l.startsWith(`## [${ver}]`));
+              if (startIdx >= 0) {
+                const out = [];
+                for (let i = startIdx + 1; i < lines.length; i++) {
+                  if (lines[i].startsWith("## [")) break;
+                  out.push(lines[i]);
+                }
+                body = out.join("\n").trim().replace(/\n---\s*$/, "").trim();
+              }
+            }
+            fs.writeFileSync("release-notes.md", body);
+          '
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          if [ -s release-notes.md ]; then
+            gh release create "$TAG_NAME" --title "Nano Banana 3 Studio $TAG_NAME" --notes-file release-notes.md
+          else
+            gh release create "$TAG_NAME" --title "Nano Banana 3 Studio $TAG_NAME" --generate-notes
+          fi
